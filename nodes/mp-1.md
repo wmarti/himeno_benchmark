@@ -9,12 +9,12 @@
 - Branch: `opt/metal-port/1`
 - Worktree: `../himeno_benchmark-worktrees/mp-1`
 - Status: `active`
-- Focus: TBD
+- Focus: Correctness-first Apple GPU port of the Jacobi kernel
 - Hypothesis: First correctness-first Metal implementation of the Himeno kernel
 
 ## Goal
 
-State the concrete objective of this node.
+Ship the first working Metal-backed Himeno path, then use the CPU reference to validate the GPU result on small sizes before any optimization work.
 
 ## Benchmark Plan
 
@@ -30,9 +30,9 @@ State the concrete objective of this node.
 
 ## Notes
 
-- Observation 1:
-- Observation 2:
+- Observation 1: `make smoke-metal SIZE=XS HIMENO_TARGET_SECONDS=1` now passes with exact parity on `XS`.
+- Observation 2: The current GPU path preserves correctness by seeding the output buffer from the input state on each iteration.
 
 ## Next Step
 
-- Next action:
+- Next action: split the Metal path into follow-on nodes for layout and tiling once the baseline GPU port is stable.
