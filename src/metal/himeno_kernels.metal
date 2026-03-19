@@ -29,7 +29,8 @@ kernel void himeno_jacobi(device const float *coeff_pack [[buffer(0)]],
                           constant Params &params [[buffer(5)]],
                           uint3 gid [[thread_position_in_grid]])
 {
-  constexpr uint coeff_stride = 10u;
+  constexpr uint coeff_stride = 4u;
+  const device float4 *coeff_pack4 = (const device float4 *)coeff_pack;
   uint i = gid.x + 1;
   uint j = gid.y + 1;
   uint k = gid.z + 1;
@@ -40,24 +41,27 @@ kernel void himeno_jacobi(device const float *coeff_pack [[buffer(0)]],
 
   const uint center = index_3d(i, j, k, params);
   const uint coeff_base = center * coeff_stride;
+  const float4 coeff0 = coeff_pack4[coeff_base + 0u];
+  const float4 coeff1 = coeff_pack4[coeff_base + 1u];
+  const float4 coeff2 = coeff_pack4[coeff_base + 2u];
   const float s0 =
-      coeff_pack[coeff_base + 0u] * p[index_3d(i + 1, j, k, params)]
-    + coeff_pack[coeff_base + 1u] * p[index_3d(i, j + 1, k, params)]
-    + coeff_pack[coeff_base + 2u] * p[index_3d(i, j, k + 1, params)]
-    + coeff_pack[coeff_base + 4u]
+      coeff0.x * p[index_3d(i + 1, j, k, params)]
+    + coeff0.y * p[index_3d(i, j + 1, k, params)]
+    + coeff0.z * p[index_3d(i, j, k + 1, params)]
+    + coeff1.x
       * (p[index_3d(i + 1, j + 1, k, params)] - p[index_3d(i + 1, j - 1, k, params)]
        - p[index_3d(i - 1, j + 1, k, params)] + p[index_3d(i - 1, j - 1, k, params)])
-    + coeff_pack[coeff_base + 5u]
+    + coeff1.y
       * (p[index_3d(i, j + 1, k + 1, params)] - p[index_3d(i, j - 1, k + 1, params)]
        - p[index_3d(i, j + 1, k - 1, params)] + p[index_3d(i, j - 1, k - 1, params)])
-    + coeff_pack[coeff_base + 6u]
+    + coeff1.z
       * (p[index_3d(i + 1, j, k + 1, params)] - p[index_3d(i - 1, j, k + 1, params)]
        - p[index_3d(i + 1, j, k - 1, params)] + p[index_3d(i - 1, j, k - 1, params)])
-    + coeff_pack[coeff_base + 7u] * p[index_3d(i - 1, j, k, params)]
-    + coeff_pack[coeff_base + 8u] * p[index_3d(i, j - 1, k, params)]
-    + coeff_pack[coeff_base + 9u] * p[index_3d(i, j, k - 1, params)]
+    + coeff1.w * p[index_3d(i - 1, j, k, params)]
+    + coeff2.x * p[index_3d(i, j - 1, k, params)]
+    + coeff2.y * p[index_3d(i, j, k - 1, params)]
     + wrk1[center];
 
-  const float ss = (s0 * coeff_pack[coeff_base + 3u] - p[center]) * bnd[center];
+  const float ss = (s0 * coeff0.w - p[center]) * bnd[center];
   wrk2[center] = p[center] + params.omega * ss;
 }

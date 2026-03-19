@@ -226,6 +226,8 @@ himeno_problem_fill(HimenoProblem *problem)
   }
 
   for (i = 0; i < cell_count; i++) {
+    size_t coeff_base = i * HIMENO_COEFF_PACK_FLOATS_PER_CELL;
+
     a[i] = 1.0f;
     a[cell_count + i] = 1.0f;
     a[cell_count * 2u + i] = 1.0f;
@@ -233,16 +235,22 @@ himeno_problem_fill(HimenoProblem *problem)
     c[i] = 1.0f;
     c[cell_count + i] = 1.0f;
     c[cell_count * 2u + i] = 1.0f;
-    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 0u] = a[i];
-    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 1u] = a[cell_count + i];
-    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 2u] = a[cell_count * 2u + i];
-    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 3u] = a[cell_count * 3u + i];
-    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 4u] = b[i];
-    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 5u] = b[cell_count + i];
-    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 6u] = b[cell_count * 2u + i];
-    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 7u] = c[i];
-    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 8u] = c[cell_count + i];
-    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 9u] = c[cell_count * 2u + i];
+    coeff_pack[coeff_base + 0u] = a[i];
+    coeff_pack[coeff_base + 1u] = a[cell_count + i];
+    coeff_pack[coeff_base + 2u] = a[cell_count * 2u + i];
+    coeff_pack[coeff_base + 3u] = a[cell_count * 3u + i];
+    coeff_pack[coeff_base + 4u] = b[i];
+    coeff_pack[coeff_base + 5u] = b[cell_count + i];
+    coeff_pack[coeff_base + 6u] = b[cell_count * 2u + i];
+    coeff_pack[coeff_base + 7u] = c[i];
+    coeff_pack[coeff_base + 8u] = c[cell_count + i];
+    coeff_pack[coeff_base + 9u] = c[cell_count * 2u + i];
+    coeff_pack[coeff_base + 10u] = 0.0f;
+    coeff_pack[coeff_base + 11u] = 0.0f;
+    coeff_pack[coeff_base + 12u] = 0.0f;
+    coeff_pack[coeff_base + 13u] = 0.0f;
+    coeff_pack[coeff_base + 14u] = 0.0f;
+    coeff_pack[coeff_base + 15u] = 0.0f;
   }
 }
 

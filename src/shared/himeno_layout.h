@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 #define HIMENO_BUFFER_ALIGNMENT_FLOATS 16u
-#define HIMENO_COEFF_PACK_FLOATS_PER_CELL 10u
+#define HIMENO_COEFF_PACK_FLOATS_PER_CELL 16u
 
 typedef enum {
   HIMENO_BUFFER_P = 0,
