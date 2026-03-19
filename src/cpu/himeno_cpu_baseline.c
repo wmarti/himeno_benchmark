@@ -5,6 +5,12 @@
 #include <sys/time.h>
 
 #define MR(mt,n,r,c,d)  mt->m[(n) * mt->mrows * mt->mcols * mt->mdeps + (r) * mt->mcols * mt->mdeps + (c) * mt->mdeps + (d)]
+#define MATRIX_ALIGNMENT 64
+#if defined(__clang__) || defined(__GNUC__)
+#define ASSUME_ALIGNED(ptr, alignment) ((__typeof__(ptr))__builtin_assume_aligned((ptr), (alignment)))
+#else
+#define ASSUME_ALIGNED(ptr, alignment) (ptr)
+#endif
 #define DEFAULT_TARGET_SECONDS 60.0
 
 struct Mat {
@@ -252,12 +258,18 @@ set_param(int dims[], const char *size)
 static int
 new_mat(Matrix *mat, int mnums, int mrows, int mcols, int mdeps)
 {
+  size_t bytes;
+  size_t aligned_bytes;
+
   mat->mnums = mnums;
   mat->mrows = mrows;
   mat->mcols = mcols;
   mat->mdeps = mdeps;
-  mat->m = (float *)malloc((size_t)mnums * (size_t)mrows * (size_t)mcols *
-                           (size_t)mdeps * sizeof(float));
+  bytes = (size_t)mnums * (size_t)mrows * (size_t)mcols *
+          (size_t)mdeps * sizeof(float);
+  aligned_bytes = (bytes + (MATRIX_ALIGNMENT - 1)) &
+                  ~((size_t)MATRIX_ALIGNMENT - 1);
+  mat->m = (float *)aligned_alloc(MATRIX_ALIGNMENT, aligned_bytes);
 
   return mat->m != NULL;
 }
@@ -269,8 +281,8 @@ copy_interior(Matrix *restrict dst, Matrix *restrict src)
   const size_t col_stride = (size_t)dst->mdeps;
   const size_t copy_bytes = (size_t)(dst->mdeps - 2) * sizeof(float);
   int i, j;
-  float *restrict dst_data = dst->m;
-  const float *restrict src_data = src->m;
+  float *restrict dst_data = ASSUME_ALIGNED(dst->m, MATRIX_ALIGNMENT);
+  const float *restrict src_data = ASSUME_ALIGNED(src->m, MATRIX_ALIGNMENT);
 
   for (i = 1; i < dst->mrows - 1; i++) {
     const size_t i_base = (size_t)i * row_stride;
@@ -336,13 +348,13 @@ jacobi(int nn,
   const size_t row_stride = (size_t)p->mcols * (size_t)p->mdeps;
   const size_t col_stride = (size_t)p->mdeps;
   const size_t plane_stride = row_stride * (size_t)p->mrows;
-  const float *restrict a_data = a->m;
-  const float *restrict b_data = b->m;
-  const float *restrict c_data = c->m;
-  float *restrict p_data = p->m;
-  const float *restrict bnd_data = bnd->m;
-  const float *restrict wrk1_data = wrk1->m;
-  float *restrict wrk2_data = wrk2->m;
+  const float *restrict a_data = ASSUME_ALIGNED(a->m, MATRIX_ALIGNMENT);
+  const float *restrict b_data = ASSUME_ALIGNED(b->m, MATRIX_ALIGNMENT);
+  const float *restrict c_data = ASSUME_ALIGNED(c->m, MATRIX_ALIGNMENT);
+  float *restrict p_data = ASSUME_ALIGNED(p->m, MATRIX_ALIGNMENT);
+  const float *restrict bnd_data = ASSUME_ALIGNED(bnd->m, MATRIX_ALIGNMENT);
+  const float *restrict wrk1_data = ASSUME_ALIGNED(wrk1->m, MATRIX_ALIGNMENT);
+  float *restrict wrk2_data = ASSUME_ALIGNED(wrk2->m, MATRIX_ALIGNMENT);
 
 #define SHIFT_NEIGHBOR_ROW(km1, kcur, kp1, base_ptr) do { \
     (km1) = (kcur); \
@@ -417,6 +429,10 @@ jacobi(int nn,
         float p_ip1_jp1_k = p_ip1_jp1[1];
         float p_ip1_jp1_kp1 = p_ip1_jp1[2];
 
+        /* Keep the scalar recurrence but let Clang decide on SIMD/interleave. */
+#if defined(__clang__)
+#pragma clang loop vectorize(enable) interleave(enable)
+#endif
         for (k = 1; k < kmax; k++, idx++) {
           const float p_center = p_i_j_k;
           const float a0 = a0_row[0];
