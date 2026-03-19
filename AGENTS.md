@@ -43,7 +43,7 @@ Do not treat ad hoc terminal output or stale Markdown notes as authoritative whe
 - Family slug example: `metal-port`
 - Family code example: `mp`
 - Node id example: `mp-1-2`
-- Branch example: `opt/metal-port/1/2`
+- Branch example: `opt/metal-port/node/1/2`
 
 ## Agent Rules
 
@@ -106,4 +106,3 @@ If you are about to coordinate the overall repo, inspect:
 - `progress.md`
 - `results/champions.md`
 - `families/*.md`
-
