@@ -510,9 +510,9 @@ setup_metal(MetalContext *ctx, const char *library_path)
     return false;
   }
 
-  id<MTLFunction> function = [ctx->library newFunctionWithName:@"himeno_jacobi"];
+  id<MTLFunction> function = [ctx->library newFunctionWithName:@"himeno_jacobi_tiled"];
   if (function == nil) {
-    fprintf(stderr, "Failed to find Metal kernel himeno_jacobi.\n");
+    fprintf(stderr, "Failed to find Metal kernel himeno_jacobi_tiled.\n");
     return false;
   }
 
@@ -564,13 +564,17 @@ static MTLSize
 choose_threadgroup_size(id<MTLComputePipelineState> pipeline)
 {
   NSUInteger max_threads = pipeline.maxTotalThreadsPerThreadgroup;
-  if (max_threads >= 64) {
-    return MTLSizeMake(8, 8, 1);
+  if (max_threads < 64) {
+    fprintf(stderr, "Metal pipeline does not support the 4x4x4 tile size.\n");
+    exit(5);
   }
-  if (max_threads >= 32) {
-    return MTLSizeMake(8, 4, 1);
-  }
-  return MTLSizeMake(4, 4, 1);
+  return MTLSizeMake(4, 4, 4);
+}
+
+static uint32_t
+ceil_div_u32(uint32_t value, uint32_t divisor)
+{
+  return (value + divisor - 1u) / divisor;
 }
 
 static RunStats
@@ -587,8 +591,14 @@ run_gpu_iterations(const MetalContext *ctx,
                    id<MTLBuffer> *final_state_out)
 {
   RunStats stats = {0.0, 0.0f};
-  MTLSize grid = MTLSizeMake(params.imax - 1, params.jmax - 1, params.kmax - 1);
+  const uint32_t interior_i = params.imax - 1u;
+  const uint32_t interior_j = params.jmax - 1u;
+  const uint32_t interior_k = params.kmax - 1u;
   MTLSize tg = choose_threadgroup_size(ctx->pipeline);
+  MTLSize grid = MTLSizeMake(
+      ceil_div_u32(interior_i, (uint32_t)tg.width),
+      ceil_div_u32(interior_j, (uint32_t)tg.height),
+      ceil_div_u32(interior_k, (uint32_t)tg.depth));
   id<MTLBuffer> src_buf = p_buf;
   id<MTLBuffer> dst_buf = wrk2_buf;
 
@@ -605,7 +615,7 @@ run_gpu_iterations(const MetalContext *ctx,
     [enc setBuffer:wrk1_buf offset:0 atIndex:5];
     [enc setBuffer:dst_buf offset:0 atIndex:6];
     [enc setBytes:&params length:sizeof(params) atIndex:7];
-    [enc dispatchThreads:grid threadsPerThreadgroup:tg];
+    [enc dispatchThreadgroups:grid threadsPerThreadgroup:tg];
     [enc endEncoding];
     [cb commit];
     [cb waitUntilCompleted];
