@@ -26,6 +26,45 @@ inline uint tile_idx(uint i, uint j, uint k)
   return ((k * 6u) + j) * 6u + i;
 }
 
+inline float himeno_jacobi_tiled_point(device const float *a,
+                                       device const float *b,
+                                       device const float *c,
+                                       threadgroup const float *p_tile,
+                                       device const float *wrk1,
+                                       device const float *bnd,
+                                       constant Params &params,
+                                       uint i,
+                                       uint j,
+                                       uint k,
+                                       uint ti,
+                                       uint tj,
+                                       uint tk)
+{
+  const uint center = idx1(i, j, k, params);
+  const uint p_center = tile_idx(ti, tj, tk);
+  const float p_center_value = p_tile[p_center];
+  const float s0 =
+      a[idx4(0, i, j, k, params)] * p_tile[tile_idx(ti + 1u, tj, tk)]
+    + a[idx4(1, i, j, k, params)] * p_tile[tile_idx(ti, tj + 1u, tk)]
+    + a[idx4(2, i, j, k, params)] * p_tile[tile_idx(ti, tj, tk + 1u)]
+    + b[idx4(0, i, j, k, params)]
+      * (p_tile[tile_idx(ti + 1u, tj + 1u, tk)] - p_tile[tile_idx(ti + 1u, tj - 1u, tk)]
+       - p_tile[tile_idx(ti - 1u, tj + 1u, tk)] + p_tile[tile_idx(ti - 1u, tj - 1u, tk)])
+    + b[idx4(1, i, j, k, params)]
+      * (p_tile[tile_idx(ti, tj + 1u, tk + 1u)] - p_tile[tile_idx(ti, tj - 1u, tk + 1u)]
+       - p_tile[tile_idx(ti, tj + 1u, tk - 1u)] + p_tile[tile_idx(ti, tj - 1u, tk - 1u)])
+    + b[idx4(2, i, j, k, params)]
+      * (p_tile[tile_idx(ti + 1u, tj, tk + 1u)] - p_tile[tile_idx(ti - 1u, tj, tk + 1u)]
+       - p_tile[tile_idx(ti + 1u, tj, tk - 1u)] + p_tile[tile_idx(ti - 1u, tj, tk - 1u)])
+    + c[idx4(0, i, j, k, params)] * p_tile[tile_idx(ti - 1u, tj, tk)]
+    + c[idx4(1, i, j, k, params)] * p_tile[tile_idx(ti, tj - 1u, tk)]
+    + c[idx4(2, i, j, k, params)] * p_tile[tile_idx(ti, tj, tk - 1u)]
+    + wrk1[center];
+
+  const float ss = (s0 * a[idx4(3, i, j, k, params)] - p_center_value) * bnd[center];
+  return p_center_value + params.omega * ss;
+}
+
 kernel void himeno_jacobi(device const float *a [[buffer(0)]],
                           device const float *b [[buffer(1)]],
                           device const float *c [[buffer(2)]],
@@ -81,10 +120,11 @@ kernel void himeno_jacobi_tiled(device const float *a [[buffer(0)]],
   constexpr uint tile_i = 4u;
   constexpr uint tile_j = 4u;
   constexpr uint tile_k = 4u;
+  constexpr uint thread_k = 2u;
   constexpr uint tg_i = tile_i + 2u;
   constexpr uint tg_j = tile_j + 2u;
   constexpr uint tg_k = tile_k + 2u;
-  constexpr uint tg_threads = tile_i * tile_j * tile_k;
+  constexpr uint tg_threads = tile_i * tile_j * thread_k;
   constexpr uint tg_volume = tg_i * tg_j * tg_k;
 
   threadgroup float p_tile[tg_volume];
@@ -113,35 +153,24 @@ kernel void himeno_jacobi_tiled(device const float *a [[buffer(0)]],
 
   const uint i = group_base_i + ltid.x;
   const uint j = group_base_j + ltid.y;
-  const uint k = group_base_k + ltid.z;
 
-  if (i >= params.imax || j >= params.jmax || k >= params.kmax) {
+  if (i >= params.imax || j >= params.jmax) {
     return;
   }
 
   const uint ti = ltid.x + 1u;
   const uint tj = ltid.y + 1u;
-  const uint tk = ltid.z + 1u;
-  const uint center = idx1(i, j, k, params);
-  const uint p_center = tile_idx(ti, tj, tk);
-  const float s0 =
-      a[idx4(0, i, j, k, params)] * p_tile[tile_idx(ti + 1u, tj, tk)]
-    + a[idx4(1, i, j, k, params)] * p_tile[tile_idx(ti, tj + 1u, tk)]
-    + a[idx4(2, i, j, k, params)] * p_tile[tile_idx(ti, tj, tk + 1u)]
-    + b[idx4(0, i, j, k, params)]
-      * (p_tile[tile_idx(ti + 1u, tj + 1u, tk)] - p_tile[tile_idx(ti + 1u, tj - 1u, tk)]
-       - p_tile[tile_idx(ti - 1u, tj + 1u, tk)] + p_tile[tile_idx(ti - 1u, tj - 1u, tk)])
-    + b[idx4(1, i, j, k, params)]
-      * (p_tile[tile_idx(ti, tj + 1u, tk + 1u)] - p_tile[tile_idx(ti, tj - 1u, tk + 1u)]
-       - p_tile[tile_idx(ti, tj + 1u, tk - 1u)] + p_tile[tile_idx(ti, tj - 1u, tk - 1u)])
-    + b[idx4(2, i, j, k, params)]
-      * (p_tile[tile_idx(ti + 1u, tj, tk + 1u)] - p_tile[tile_idx(ti - 1u, tj, tk + 1u)]
-       - p_tile[tile_idx(ti + 1u, tj, tk - 1u)] + p_tile[tile_idx(ti - 1u, tj, tk - 1u)])
-    + c[idx4(0, i, j, k, params)] * p_tile[tile_idx(ti - 1u, tj, tk)]
-    + c[idx4(1, i, j, k, params)] * p_tile[tile_idx(ti, tj - 1u, tk)]
-    + c[idx4(2, i, j, k, params)] * p_tile[tile_idx(ti, tj, tk - 1u)]
-    + wrk1[center];
+  const uint tk = (ltid.z * 2u) + 1u;
+  const uint k0 = group_base_k + (ltid.z * 2u);
 
-  const float ss = (s0 * a[idx4(3, i, j, k, params)] - p_tile[p_center]) * bnd[center];
-  wrk2[center] = p_tile[p_center] + params.omega * ss;
+  if (k0 < params.kmax) {
+    wrk2[idx1(i, j, k0, params)] = himeno_jacobi_tiled_point(a, b, c, p_tile, wrk1, bnd, params,
+                                                             i, j, k0, ti, tj, tk);
+  }
+
+  const uint k1 = k0 + 1u;
+  if (k1 < params.kmax) {
+    wrk2[idx1(i, j, k1, params)] = himeno_jacobi_tiled_point(a, b, c, p_tile, wrk1, bnd, params,
+                                                             i, j, k1, ti, tj, tk + 1u);
+  }
 }

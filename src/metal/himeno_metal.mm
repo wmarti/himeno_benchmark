@@ -566,7 +566,7 @@ require_buffer(const char *name, id<MTLBuffer> buffer)
 static MTLSize
 tiled_threadgroup_size(void)
 {
-  return MTLSizeMake(4, 4, 4);
+  return MTLSizeMake(4, 4, 2);
 }
 
 static MTLSize
