@@ -4,8 +4,12 @@
 #include <string.h>
 
 static size_t align_up_size(size_t value, size_t alignment);
+static HimenoStorageRegion buffer_region(HimenoBufferRole role);
 static int spans_overlap(const HimenoBufferSpan *lhs, const HimenoBufferSpan *rhs);
 static const char *buffer_role_name(HimenoBufferRole role);
+static const char *storage_region_name(HimenoStorageRegion region);
+static float *region_base_mut(HimenoProblem *problem, HimenoStorageRegion region);
+static const float *region_base_const(const HimenoProblem *problem, HimenoStorageRegion region);
 static void format_failure(char *message, size_t message_size, const char *text);
 static int validate_dimensions(const HimenoDims *dims, char *message, size_t message_size);
 static int validate_layout(const HimenoLayout *layout, char *message, size_t message_size);
@@ -86,7 +90,8 @@ himeno_layout_init(HimenoLayout *layout, const HimenoDims *dims)
     return;
   }
 
-  size_t offset = 0;
+  size_t state_offset = 0;
+  size_t coeff_offset = 0;
   size_t cell_count = himeno_grid_points(dims);
   size_t float_counts[HIMENO_BUFFER_COUNT] = {
     cell_count,
@@ -102,12 +107,21 @@ himeno_layout_init(HimenoLayout *layout, const HimenoDims *dims)
 
   layout->dims = *dims;
   for (i = 0; i < HIMENO_BUFFER_COUNT; i++) {
-    offset = align_up_size(offset, HIMENO_BUFFER_ALIGNMENT_FLOATS);
-    layout->buffers[i].offset_floats = offset;
-    layout->buffers[i].float_count = float_counts[i];
-    offset += float_counts[i];
+    HimenoBufferSpan *span = &layout->buffers[i];
+    span->region = buffer_region((HimenoBufferRole)i);
+    span->float_count = float_counts[i];
+    if (span->region == HIMENO_STORAGE_REGION_STATE) {
+      state_offset = align_up_size(state_offset, HIMENO_BUFFER_ALIGNMENT_FLOATS);
+      span->offset_floats = state_offset;
+      state_offset += float_counts[i];
+    } else {
+      coeff_offset = align_up_size(coeff_offset, HIMENO_BUFFER_ALIGNMENT_FLOATS);
+      span->offset_floats = coeff_offset;
+      coeff_offset += float_counts[i];
+    }
   }
-  layout->total_floats = align_up_size(offset, HIMENO_BUFFER_ALIGNMENT_FLOATS);
+  layout->state_total_floats = align_up_size(state_offset, HIMENO_BUFFER_ALIGNMENT_FLOATS);
+  layout->coeff_total_floats = align_up_size(coeff_offset, HIMENO_BUFFER_ALIGNMENT_FLOATS);
 }
 
 void
@@ -129,7 +143,8 @@ int
 himeno_problem_alloc(HimenoProblem *problem, const HimenoDims *dims)
 {
   HimenoLayout layout;
-  size_t bytes;
+  size_t state_bytes;
+  size_t coeff_bytes;
   size_t alignment_bytes;
   size_t i;
 
@@ -138,16 +153,26 @@ himeno_problem_alloc(HimenoProblem *problem, const HimenoDims *dims)
   }
 
   himeno_layout_init(&layout, dims);
-  bytes = layout.total_floats * sizeof(float);
   alignment_bytes = HIMENO_BUFFER_ALIGNMENT_FLOATS * sizeof(float);
-  if (posix_memalign((void **)&problem->storage, alignment_bytes, bytes) != 0) {
+  state_bytes = layout.state_total_floats * sizeof(float);
+  coeff_bytes = layout.coeff_total_floats * sizeof(float);
+  if (posix_memalign((void **)&problem->state_storage, alignment_bytes, state_bytes) != 0) {
     return 0;
   }
-  memset(problem->storage, 0, bytes);
+  if (posix_memalign((void **)&problem->coeff_storage, alignment_bytes, coeff_bytes) != 0) {
+    free(problem->state_storage);
+    himeno_problem_init(problem);
+    return 0;
+  }
+  memset(problem->state_storage, 0, state_bytes);
+  memset(problem->coeff_storage, 0, coeff_bytes);
 
   problem->layout = layout;
   for (i = 0; i < HIMENO_BUFFER_COUNT; i++) {
-    problem->buffers[i] = problem->storage + layout.buffers[i].offset_floats;
+    const HimenoBufferSpan *span = &layout.buffers[i];
+    float *base = (span->region == HIMENO_STORAGE_REGION_STATE) ?
+                    problem->state_storage : problem->coeff_storage;
+    problem->buffers[i] = base + span->offset_floats;
   }
   return 1;
 }
@@ -159,8 +184,11 @@ himeno_problem_free(HimenoProblem *problem)
     return;
   }
 
-  if (problem->storage != NULL) {
-    free(problem->storage);
+  if (problem->state_storage != NULL) {
+    free(problem->state_storage);
+  }
+  if (problem->coeff_storage != NULL) {
+    free(problem->coeff_storage);
   }
   himeno_problem_init(problem);
 }
@@ -186,19 +214,21 @@ himeno_problem_buffer_const(const HimenoProblem *problem, HimenoBufferRole role)
 void
 himeno_problem_fill(HimenoProblem *problem)
 {
-  if (problem == NULL || problem->storage == NULL) {
+  if (problem == NULL || problem->state_storage == NULL || problem->coeff_storage == NULL) {
     return;
   }
 
   const HimenoDims *dims = &problem->layout.dims;
-  float *p = problem->buffers[HIMENO_BUFFER_P];
-  float *bnd = problem->buffers[HIMENO_BUFFER_BND];
-  float *wrk1 = problem->buffers[HIMENO_BUFFER_WRK1];
-  float *wrk2 = problem->buffers[HIMENO_BUFFER_WRK2];
-  float *a = problem->buffers[HIMENO_BUFFER_A];
-  float *b = problem->buffers[HIMENO_BUFFER_B];
-  float *c = problem->buffers[HIMENO_BUFFER_C];
-  float *coeff_pack = problem->buffers[HIMENO_BUFFER_COEFF_PACK];
+  float *state = region_base_mut(problem, HIMENO_STORAGE_REGION_STATE);
+  float *coeff = region_base_mut(problem, HIMENO_STORAGE_REGION_COEFF);
+  float *p = state + problem->layout.buffers[HIMENO_BUFFER_P].offset_floats;
+  float *bnd = state + problem->layout.buffers[HIMENO_BUFFER_BND].offset_floats;
+  float *wrk1 = state + problem->layout.buffers[HIMENO_BUFFER_WRK1].offset_floats;
+  float *wrk2 = state + problem->layout.buffers[HIMENO_BUFFER_WRK2].offset_floats;
+  float *a = coeff + problem->layout.buffers[HIMENO_BUFFER_A].offset_floats;
+  float *b = coeff + problem->layout.buffers[HIMENO_BUFFER_B].offset_floats;
+  float *c = coeff + problem->layout.buffers[HIMENO_BUFFER_C].offset_floats;
+  float *coeff_pack = coeff + problem->layout.buffers[HIMENO_BUFFER_COEFF_PACK].offset_floats;
   size_t i, j, k;
   size_t cell_count = himeno_grid_points(dims);
 
@@ -256,20 +286,34 @@ himeno_problem_validate_layout(const HimenoProblem *problem, char *message, size
     format_failure(message, message_size, "missing problem");
     return 0;
   }
-  if (problem->storage == NULL) {
-    format_failure(message, message_size, "missing backing storage");
+  if (problem->state_storage == NULL) {
+    format_failure(message, message_size, "missing mutable state storage");
+    return 0;
+  }
+  if (problem->coeff_storage == NULL) {
+    format_failure(message, message_size, "missing coefficient storage");
     return 0;
   }
   alignment_bytes = HIMENO_BUFFER_ALIGNMENT_FLOATS * sizeof(float);
-  if ((size_t)problem->storage % alignment_bytes != 0u) {
-    format_failure(message, message_size, "storage pointer is not aligned for GPU-friendly buffers");
+  if ((size_t)problem->state_storage % alignment_bytes != 0u) {
+    format_failure(message, message_size, "state storage pointer is not aligned for GPU-friendly buffers");
+    return 0;
+  }
+  if ((size_t)problem->coeff_storage % alignment_bytes != 0u) {
+    format_failure(message, message_size, "coefficient storage pointer is not aligned for GPU-friendly buffers");
     return 0;
   }
   for (i = 0; i < HIMENO_BUFFER_COUNT; i++) {
-    if (problem->buffers[i] != problem->storage + problem->layout.buffers[i].offset_floats) {
-      format_failure(message, message_size, "buffer pointer does not match the shared layout");
+    const HimenoBufferSpan *span = &problem->layout.buffers[i];
+    const float *base = region_base_const(problem, span->region);
+    if (problem->buffers[i] != base + span->offset_floats) {
+      format_failure(message, message_size, "buffer pointer does not match the split shared layout");
       return 0;
     }
+  }
+  if (problem->layout.state_total_floats == 0u || problem->layout.coeff_total_floats == 0u) {
+    format_failure(message, message_size, "storage regions must be non-zero");
+    return 0;
   }
   return validate_layout(&problem->layout, message, message_size);
 }
@@ -284,15 +328,17 @@ himeno_problem_print_summary(const HimenoProblem *problem, FILE *out)
   }
   const HimenoLayout *layout = &problem->layout;
 
-  fprintf(out, "layout: mimax=%d mjmax=%d mkmax=%d total_floats=%zu\n",
+  fprintf(out, "layout: mimax=%d mjmax=%d mkmax=%d state_floats=%zu coeff_floats=%zu\n",
           layout->dims.mimax, layout->dims.mjmax, layout->dims.mkmax,
-          layout->total_floats);
+          layout->state_total_floats, layout->coeff_total_floats);
   for (i = 0; i < HIMENO_BUFFER_COUNT; i++) {
-    fprintf(out, "  %s: offset=%zu floats=%zu bytes=%zu\n",
+    const HimenoBufferSpan *span = &layout->buffers[i];
+    fprintf(out, "  %s %s: offset=%zu floats=%zu bytes=%zu\n",
+            storage_region_name(span->region),
             buffer_role_name((HimenoBufferRole)i),
-            layout->buffers[i].offset_floats,
-            layout->buffers[i].float_count,
-            layout->buffers[i].float_count * sizeof(float));
+            span->offset_floats,
+            span->float_count,
+            span->float_count * sizeof(float));
   }
 }
 
@@ -300,6 +346,27 @@ static size_t
 align_up_size(size_t value, size_t alignment)
 {
   return (value + alignment - 1u) / alignment * alignment;
+}
+
+static HimenoStorageRegion
+buffer_region(HimenoBufferRole role)
+{
+  switch (role) {
+  case HIMENO_BUFFER_P:
+  case HIMENO_BUFFER_BND:
+  case HIMENO_BUFFER_WRK1:
+  case HIMENO_BUFFER_WRK2:
+    return HIMENO_STORAGE_REGION_STATE;
+  case HIMENO_BUFFER_A:
+  case HIMENO_BUFFER_B:
+  case HIMENO_BUFFER_C:
+  case HIMENO_BUFFER_COEFF_PACK:
+    return HIMENO_STORAGE_REGION_COEFF;
+  case HIMENO_BUFFER_COUNT:
+    break;
+  }
+
+  return HIMENO_STORAGE_REGION_STATE;
 }
 
 static int
@@ -337,6 +404,45 @@ buffer_role_name(HimenoBufferRole role)
   return "?";
 }
 
+static const char *
+storage_region_name(HimenoStorageRegion region)
+{
+  switch (region) {
+  case HIMENO_STORAGE_REGION_STATE:
+    return "state";
+  case HIMENO_STORAGE_REGION_COEFF:
+    return "coeff";
+  }
+
+  return "?";
+}
+
+static float *
+region_base_mut(HimenoProblem *problem, HimenoStorageRegion region)
+{
+  switch (region) {
+  case HIMENO_STORAGE_REGION_STATE:
+    return problem->state_storage;
+  case HIMENO_STORAGE_REGION_COEFF:
+    return problem->coeff_storage;
+  }
+
+  return NULL;
+}
+
+static const float *
+region_base_const(const HimenoProblem *problem, HimenoStorageRegion region)
+{
+  switch (region) {
+  case HIMENO_STORAGE_REGION_STATE:
+    return problem->state_storage;
+  case HIMENO_STORAGE_REGION_COEFF:
+    return problem->coeff_storage;
+  }
+
+  return NULL;
+}
+
 static void
 format_failure(char *message, size_t message_size, const char *text)
 {
@@ -369,6 +475,10 @@ validate_layout(const HimenoLayout *layout, char *message, size_t message_size)
 {
   size_t i;
   size_t j;
+  size_t region_totals[2] = {
+    layout->state_total_floats,
+    layout->coeff_total_floats
+  };
 
   if (!validate_dimensions(&layout->dims, message, message_size)) {
     return 0;
@@ -379,27 +489,33 @@ validate_layout(const HimenoLayout *layout, char *message, size_t message_size)
       format_failure(message, message_size, "buffer spans must be non-empty");
       return 0;
     }
+    if (layout->buffers[i].region > HIMENO_STORAGE_REGION_COEFF) {
+      format_failure(message, message_size, "buffer span has an invalid storage region");
+      return 0;
+    }
   }
 
   for (i = 0; i < HIMENO_BUFFER_COUNT; i++) {
-    if (layout->buffers[i].offset_floats % HIMENO_BUFFER_ALIGNMENT_FLOATS != 0u) {
+    const HimenoBufferSpan *span = &layout->buffers[i];
+    if (span->offset_floats % HIMENO_BUFFER_ALIGNMENT_FLOATS != 0u) {
       format_failure(message, message_size, "buffer offsets must be aligned");
       return 0;
     }
-    if (layout->buffers[i].offset_floats + layout->buffers[i].float_count > layout->total_floats) {
-      format_failure(message, message_size, "buffer span exceeds total storage");
+    if (span->offset_floats + span->float_count > region_totals[span->region]) {
+      format_failure(message, message_size, "buffer span exceeds its storage region");
       return 0;
     }
     for (j = i + 1; j < HIMENO_BUFFER_COUNT; j++) {
-      if (spans_overlap(&layout->buffers[i], &layout->buffers[j])) {
+      if (layout->buffers[j].region == span->region &&
+          spans_overlap(span, &layout->buffers[j])) {
         format_failure(message, message_size, "buffer spans overlap");
         return 0;
       }
     }
   }
 
-  if (layout->total_floats == 0u) {
-    format_failure(message, message_size, "total storage must be non-zero");
+  if (layout->state_total_floats == 0u || layout->coeff_total_floats == 0u) {
+    format_failure(message, message_size, "storage regions must be non-zero");
     return 0;
   }
 

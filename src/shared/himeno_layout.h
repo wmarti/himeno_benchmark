@@ -7,6 +7,11 @@
 #define HIMENO_COEFF_PACK_FLOATS_PER_CELL 10u
 
 typedef enum {
+  HIMENO_STORAGE_REGION_STATE = 0,
+  HIMENO_STORAGE_REGION_COEFF = 1
+} HimenoStorageRegion;
+
+typedef enum {
   HIMENO_BUFFER_P = 0,
   HIMENO_BUFFER_BND = 1,
   HIMENO_BUFFER_WRK1 = 2,
@@ -28,19 +33,22 @@ typedef struct {
 } HimenoDims;
 
 typedef struct {
+  HimenoStorageRegion region;
   size_t offset_floats;
   size_t float_count;
 } HimenoBufferSpan;
 
 typedef struct {
   HimenoDims dims;
+  size_t state_total_floats;
+  size_t coeff_total_floats;
   HimenoBufferSpan buffers[HIMENO_BUFFER_COUNT];
-  size_t total_floats;
 } HimenoLayout;
 
 typedef struct {
   HimenoLayout layout;
-  float *storage;
+  float *state_storage;
+  float *coeff_storage;
   float *buffers[HIMENO_BUFFER_COUNT];
 } HimenoProblem;
 
