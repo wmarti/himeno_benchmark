@@ -63,7 +63,8 @@ static void print_usage(const char *argv0);
 static bool setup_metal(MetalContext *ctx, const char *library_path);
 static void destroy_metal(MetalContext *ctx);
 static id<MTLBuffer> make_buffer(id<MTLDevice> device, size_t bytes, const void *initial);
-static MTLSize choose_threadgroup_size(id<MTLComputePipelineState> pipeline);
+static MTLSize choose_threadgroup_size(id<MTLComputePipelineState> pipeline, const Params &params);
+static MTLSize choose_threadgroup_count(MTLSize grid, MTLSize tg);
 static RunStats run_gpu_iterations(const MetalContext *ctx,
                                    id<MTLBuffer> a_buf,
                                    id<MTLBuffer> b_buf,
@@ -560,16 +561,29 @@ require_buffer(const char *name, id<MTLBuffer> buffer)
 }
 
 static MTLSize
-choose_threadgroup_size(id<MTLComputePipelineState> pipeline)
+choose_threadgroup_size(id<MTLComputePipelineState> pipeline, const Params &params)
 {
   NSUInteger max_threads = pipeline.maxTotalThreadsPerThreadgroup;
-  if (max_threads >= 64) {
-    return MTLSizeMake(8, 8, 1);
+  NSUInteger execution_width = pipeline.threadExecutionWidth;
+
+  if (max_threads >= 64 && execution_width >= 64 && params.kmax >= 4) {
+    return MTLSizeMake(4, 4, 4);
   }
-  if (max_threads >= 32) {
+  if (max_threads >= 32 && execution_width >= 32 && params.kmax >= 2) {
+    return MTLSizeMake(4, 4, 2);
+  }
+  if (max_threads >= 32 && execution_width >= 32) {
     return MTLSizeMake(8, 4, 1);
   }
   return MTLSizeMake(4, 4, 1);
+}
+
+static MTLSize
+choose_threadgroup_count(MTLSize grid, MTLSize tg)
+{
+  return MTLSizeMake((grid.width + tg.width - 1) / tg.width,
+                     (grid.height + tg.height - 1) / tg.height,
+                     (grid.depth + tg.depth - 1) / tg.depth);
 }
 
 static RunStats
@@ -586,7 +600,8 @@ run_gpu_iterations(const MetalContext *ctx,
 {
   RunStats stats = {0.0, 0.0f};
   MTLSize grid = MTLSizeMake(params.imax - 1, params.jmax - 1, params.kmax - 1);
-  MTLSize tg = choose_threadgroup_size(ctx->pipeline);
+  MTLSize tg = choose_threadgroup_size(ctx->pipeline, params);
+  MTLSize tg_count = choose_threadgroup_count(grid, tg);
   const size_t bytes_p = (size_t)params.mrows * (size_t)params.mcols * (size_t)params.mdeps * sizeof(float);
 
   double t0 = second();
@@ -603,7 +618,7 @@ run_gpu_iterations(const MetalContext *ctx,
     [enc setBuffer:wrk1_buf offset:0 atIndex:5];
     [enc setBuffer:wrk2_buf offset:0 atIndex:6];
     [enc setBytes:&params length:sizeof(params) atIndex:7];
-    [enc dispatchThreads:grid threadsPerThreadgroup:tg];
+    [enc dispatchThreadgroups:tg_count threadsPerThreadgroup:tg];
     [enc endEncoding];
     [cb commit];
     [cb waitUntilCompleted];
@@ -613,6 +628,10 @@ run_gpu_iterations(const MetalContext *ctx,
 
   stats.seconds = t1 - t0;
   stats.mflops = (float)(fflop((int)params.imax, (int)params.jmax, (int)params.kmax) / stats.seconds * 1.0e-6 * (double)nn);
+  printf("Dispatch geometry: grid=%lu x %lu x %lu, threadgroup=%lu x %lu x %lu, groups=%lu x %lu x %lu\n",
+         (unsigned long)grid.width, (unsigned long)grid.height, (unsigned long)grid.depth,
+         (unsigned long)tg.width, (unsigned long)tg.height, (unsigned long)tg.depth,
+         (unsigned long)tg_count.width, (unsigned long)tg_count.height, (unsigned long)tg_count.depth);
   return stats;
 }
 
