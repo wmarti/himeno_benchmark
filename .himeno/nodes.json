@@ -48,6 +48,22 @@
       "hypothesis": "Explore the metal-tiled strategy family.",
       "doc": "nodes/mt.md",
       "created_at": "2026-03-19T06:42:20.204900+00:00"
+    },
+    {
+      "id": "ml",
+      "title": "Metal Layout",
+      "parent": "baseline",
+      "kind": "family",
+      "family_slug": "metal-layout",
+      "family_code": "ml",
+      "path": null,
+      "branch": "opt/metal-layout/root",
+      "worktree": "../himeno_benchmark-worktrees/ml",
+      "status": "planned",
+      "focus": "Data-layout experiments for the Metal implementation",
+      "hypothesis": "Explore the metal-layout strategy family.",
+      "doc": "nodes/ml.md",
+      "created_at": "2026-03-19T06:42:25.610224+00:00"
     }
   ]
 }
