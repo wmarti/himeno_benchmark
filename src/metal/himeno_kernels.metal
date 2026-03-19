@@ -61,3 +61,24 @@ kernel void himeno_jacobi(device const float *a [[buffer(0)]],
   const float ss = (s0 * a[idx4(3, i, j, k, params)] - p[center]) * bnd[center];
   wrk2[center] = p[center] + params.omega * ss;
 }
+
+kernel void himeno_copy_boundary(device const float *src [[buffer(0)]],
+                                 device float *dst [[buffer(1)]],
+                                 constant Params &params [[buffer(2)]],
+                                 uint3 gid [[thread_position_in_grid]])
+{
+  uint i = gid.x;
+  uint j = gid.y;
+  uint k = gid.z;
+
+  if (i >= params.mrows || j >= params.mcols || k >= params.mdeps) {
+    return;
+  }
+
+  if (i != 0 && i != params.imax && j != 0 && j != params.jmax && k != 0 && k != params.kmax) {
+    return;
+  }
+
+  const uint center = idx1(i, j, k, params);
+  dst[center] = src[center];
+}
