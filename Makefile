@@ -3,7 +3,7 @@ CFLAGS ?= -O3 -std=c11 -Wall -Wextra
 LDFLAGS ?=
 
 BUILD_DIR := build
-BASELINE_SRC := src/cpu/himeno_cpu_baseline.c
+BASELINE_SRC := src/cpu/himeno_cpu_baseline.c src/shared/himeno_problem.c
 BASELINE_BIN := $(BUILD_DIR)/himeno_cpu_baseline
 
 .PHONY: baseline smoke progress clean
@@ -22,4 +22,3 @@ progress:
 
 clean:
 	rm -rf $(BUILD_DIR)
-

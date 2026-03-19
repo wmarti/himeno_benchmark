@@ -14,7 +14,7 @@
 
 ## Goal
 
-State the concrete objective of this node.
+Establish a GPU-friendly problem representation that both the current CPU path and the future Metal path can share.
 
 ## Benchmark Plan
 
@@ -30,9 +30,9 @@ State the concrete objective of this node.
 
 ## Notes
 
-- Observation 1:
-- Observation 2:
+- The CPU baseline now uses a single aligned storage block with explicit offsets for `p`, `bnd`, `wrk1`, `wrk2`, `a`, `b`, and `c`.
+- The shared helper validates offsets, alias-free spans, and storage alignment before any benchmark run starts.
 
 ## Next Step
 
-- Next action:
+- Add a Metal-facing consumer of the shared layout metadata, then wire a minimal compute skeleton to it.

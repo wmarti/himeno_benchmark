@@ -9,7 +9,7 @@
 
 ## Objective
 
-Describe what this strategy family is trying to achieve and why it is distinct from the other families.
+Define a shared data layout and problem representation that makes later Metal compute integration straightforward, while keeping the host-side benchmark path correct and measurable.
 
 ## Success Criteria
 
@@ -19,9 +19,9 @@ Describe what this strategy family is trying to achieve and why it is distinct f
 
 ## Open Hypotheses
 
-- Hypothesis 1:
-- Hypothesis 2:
-- Hypothesis 3:
+- A single aligned backing store with explicit offsets will be easier to map to Metal buffers.
+- Host-side validation of the layout should catch integration errors before GPU work starts.
+- Separating layout metadata from execution code will reduce friction for later kernel variants.
 
 ## Risks
 

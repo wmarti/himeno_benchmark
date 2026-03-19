@@ -4,52 +4,46 @@
 #include <string.h>
 #include <sys/time.h>
 
-#define MR(mt,n,r,c,d)  mt->m[(n) * mt->mrows * mt->mcols * mt->mdeps + (r) * mt->mcols * mt->mdeps + (c) * mt->mdeps + (d)]
-#define DEFAULT_TARGET_SECONDS 60.0
+#include "../shared/himeno_problem.h"
 
-struct Mat {
-  float *m;
-  int mnums;
-  int mrows;
-  int mcols;
-  int mdeps;
-};
-
-typedef struct Mat Matrix;
-
-static int new_mat(Matrix *mat, int mnums, int mrows, int mcols, int mdeps);
-static void clear_mat(Matrix *mat);
-static void set_param(int dims[], const char *size);
-static void mat_set(Matrix *mat, int plane, float value);
-static void mat_set_init(Matrix *mat);
-static float jacobi(int n, Matrix *m1, Matrix *m2, Matrix *m3,
-                    Matrix *m4, Matrix *m5, Matrix *m6, Matrix *m7);
-static double fflop(int mx, int my, int mz);
-static double mflops(int nn, double cpu, double flop);
-static double second(void);
+static float jacobi(int nn,
+                    const HimenoDims *dims,
+                    const float *a,
+                    const float *b,
+                    const float *c,
+                    float *p,
+                    const float *bnd,
+                    const float *wrk1,
+                    float *wrk2);
 static double read_target_seconds(int argc, char *argv[]);
-static void require_alloc(const char *name, int ok);
 static void print_usage(const char *argv0);
+static double second(void);
+static size_t index_3d(const HimenoDims *dims, int i, int j, int k);
 
 static float omega = 0.8f;
-static Matrix a;
-static Matrix b;
-static Matrix c;
-static Matrix p;
-static Matrix bnd;
-static Matrix wrk1;
-static Matrix wrk2;
 
 int
 main(int argc, char *argv[])
 {
-  int nn;
-  int imax, jmax, kmax;
-  int mimax, mjmax, mkmax, dims[3];
+  HimenoDims dims;
+  HimenoProblem problem;
+  float *p;
+  float *bnd;
+  float *wrk1;
+  float *wrk2;
+  float *a;
+  float *b;
+  float *c;
   float gosa;
-  double cpu0, cpu1, cpu, flop, target_seconds;
+  double cpu0;
+  double cpu1;
+  double cpu;
+  double flop;
   double measured_mflops;
+  double target_seconds;
   char size[10];
+  char layout_message[128];
+  int nn;
 
   if (argc >= 2) {
     snprintf(size, sizeof(size), "%s", argv[1]);
@@ -64,53 +58,47 @@ main(int argc, char *argv[])
   }
 
   target_seconds = read_target_seconds(argc, argv);
-  set_param(dims, size);
+  if (!himeno_dims_from_label(size, &dims)) {
+    fprintf(stderr, "Invalid grid size: %s\n", size);
+    return 6;
+  }
 
-  mimax = dims[0];
-  mjmax = dims[1];
-  mkmax = dims[2];
-  imax = mimax - 1;
-  jmax = mjmax - 1;
-  kmax = mkmax - 1;
+  himeno_problem_init(&problem);
+  if (!himeno_problem_alloc(&problem, &dims)) {
+    fprintf(stderr, "Failed to allocate Himeno problem storage.\n");
+    return 3;
+  }
+  himeno_problem_fill(&problem);
+  if (!himeno_problem_validate_layout(&problem, layout_message, sizeof(layout_message))) {
+    fprintf(stderr, "Invalid layout: %s\n", layout_message);
+    himeno_problem_free(&problem);
+    return 4;
+  }
 
-  printf("mimax = %d mjmax = %d mkmax = %d\n", mimax, mjmax, mkmax);
-  printf("imax = %d jmax = %d kmax = %d\n", imax, jmax, kmax);
+  p = himeno_problem_buffer(&problem, HIMENO_BUFFER_P);
+  bnd = himeno_problem_buffer(&problem, HIMENO_BUFFER_BND);
+  wrk1 = himeno_problem_buffer(&problem, HIMENO_BUFFER_WRK1);
+  wrk2 = himeno_problem_buffer(&problem, HIMENO_BUFFER_WRK2);
+  a = himeno_problem_buffer(&problem, HIMENO_BUFFER_A);
+  b = himeno_problem_buffer(&problem, HIMENO_BUFFER_B);
+  c = himeno_problem_buffer(&problem, HIMENO_BUFFER_C);
 
-  require_alloc("p", new_mat(&p, 1, mimax, mjmax, mkmax));
-  require_alloc("bnd", new_mat(&bnd, 1, mimax, mjmax, mkmax));
-  require_alloc("wrk1", new_mat(&wrk1, 1, mimax, mjmax, mkmax));
-  require_alloc("wrk2", new_mat(&wrk2, 1, mimax, mjmax, mkmax));
-  require_alloc("a", new_mat(&a, 4, mimax, mjmax, mkmax));
-  require_alloc("b", new_mat(&b, 3, mimax, mjmax, mkmax));
-  require_alloc("c", new_mat(&c, 3, mimax, mjmax, mkmax));
-
-  mat_set_init(&p);
-  mat_set(&bnd, 0, 1.0f);
-  mat_set(&wrk1, 0, 0.0f);
-  mat_set(&wrk2, 0, 0.0f);
-  mat_set(&a, 0, 1.0f);
-  mat_set(&a, 1, 1.0f);
-  mat_set(&a, 2, 1.0f);
-  mat_set(&a, 3, 1.0f / 6.0f);
-  mat_set(&b, 0, 0.0f);
-  mat_set(&b, 1, 0.0f);
-  mat_set(&b, 2, 0.0f);
-  mat_set(&c, 0, 1.0f);
-  mat_set(&c, 1, 1.0f);
-  mat_set(&c, 2, 1.0f);
+  printf("mimax = %d mjmax = %d mkmax = %d\n", dims.mimax, dims.mjmax, dims.mkmax);
+  printf("imax = %d jmax = %d kmax = %d\n", dims.imax, dims.jmax, dims.kmax);
+  himeno_problem_print_summary(&problem, stdout);
 
   nn = 3;
   printf("Start rehearsal measurement process.\n");
   printf("Measure the performance in %d times.\n\n", nn);
 
   cpu0 = second();
-  gosa = jacobi(nn, &a, &b, &c, &p, &bnd, &wrk1, &wrk2);
+  gosa = jacobi(nn, &dims, a, b, c, p, bnd, wrk1, wrk2);
   cpu1 = second();
   cpu = cpu1 - cpu0;
-  flop = fflop(imax, jmax, kmax);
+  flop = himeno_fflop(&dims);
 
   printf("Rehearsal MFLOPS: %.6f time(s): %.6f %e\n\n",
-         mflops(nn, cpu, flop), cpu, gosa);
+         flop / cpu * 1.0e-6 * (double)nn, cpu, gosa);
 
   nn = (int)(target_seconds / (cpu / 3.0));
   if (nn < 1) {
@@ -122,10 +110,10 @@ main(int argc, char *argv[])
   printf("Target seconds: %.3f\n\n", target_seconds);
 
   cpu0 = second();
-  gosa = jacobi(nn, &a, &b, &c, &p, &bnd, &wrk1, &wrk2);
+  gosa = jacobi(nn, &dims, a, b, c, p, bnd, wrk1, wrk2);
   cpu1 = second();
   cpu = cpu1 - cpu0;
-  measured_mflops = mflops(nn, cpu, flop);
+  measured_mflops = flop / cpu * 1.0e-6 * (double)nn;
 
   printf("Loop executed for %d times\n", nn);
   printf("Gosa : %e\n", gosa);
@@ -135,14 +123,7 @@ main(int argc, char *argv[])
   printf("RESULT size=%s target_seconds=%.3f loop_count=%d mflops=%.6f cpu_seconds=%.6f gosa=%e\n",
          size, target_seconds, nn, measured_mflops, cpu, gosa);
 
-  clear_mat(&p);
-  clear_mat(&bnd);
-  clear_mat(&wrk1);
-  clear_mat(&wrk2);
-  clear_mat(&a);
-  clear_mat(&b);
-  clear_mat(&c);
-
+  himeno_problem_free(&problem);
   return 0;
 }
 
@@ -163,7 +144,7 @@ read_target_seconds(int argc, char *argv[])
 {
   char *end = NULL;
   const char *raw = NULL;
-  double target_seconds = DEFAULT_TARGET_SECONDS;
+  double target_seconds = 60.0;
 
   if (argc >= 3) {
     raw = argv[2];
@@ -185,170 +166,90 @@ read_target_seconds(int argc, char *argv[])
   return target_seconds;
 }
 
-static void
-require_alloc(const char *name, int ok)
+static size_t
+index_3d(const HimenoDims *dims, int i, int j, int k)
 {
-  if (ok) {
-    return;
-  }
-
-  fprintf(stderr, "Allocation failed for %s\n", name);
-  exit(3);
-}
-
-static double
-fflop(int mx, int my, int mz)
-{
-  return (double)(mz - 2) * (double)(my - 2) * (double)(mx - 2) * 34.0;
-}
-
-static double
-mflops(int nn, double cpu, double flop)
-{
-  return flop / cpu * 1.0e-6 * (double)nn;
-}
-
-static void
-set_param(int dims[], const char *size)
-{
-  if (strcmp(size, "XS") == 0 || strcmp(size, "xs") == 0) {
-    dims[0] = 32;
-    dims[1] = 32;
-    dims[2] = 64;
-    return;
-  }
-  if (strcmp(size, "S") == 0 || strcmp(size, "s") == 0) {
-    dims[0] = 64;
-    dims[1] = 64;
-    dims[2] = 128;
-    return;
-  }
-  if (strcmp(size, "M") == 0 || strcmp(size, "m") == 0) {
-    dims[0] = 128;
-    dims[1] = 128;
-    dims[2] = 256;
-    return;
-  }
-  if (strcmp(size, "L") == 0 || strcmp(size, "l") == 0) {
-    dims[0] = 256;
-    dims[1] = 256;
-    dims[2] = 512;
-    return;
-  }
-  if (strcmp(size, "XL") == 0 || strcmp(size, "xl") == 0) {
-    dims[0] = 512;
-    dims[1] = 512;
-    dims[2] = 1024;
-    return;
-  }
-
-  fprintf(stderr, "Invalid grid size: %s\n", size);
-  exit(6);
-}
-
-static int
-new_mat(Matrix *mat, int mnums, int mrows, int mcols, int mdeps)
-{
-  mat->mnums = mnums;
-  mat->mrows = mrows;
-  mat->mcols = mcols;
-  mat->mdeps = mdeps;
-  mat->m = (float *)malloc((size_t)mnums * (size_t)mrows * (size_t)mcols *
-                           (size_t)mdeps * sizeof(float));
-
-  return mat->m != NULL;
-}
-
-static void
-clear_mat(Matrix *mat)
-{
-  if (mat->m != NULL) {
-    free(mat->m);
-  }
-  mat->m = NULL;
-  mat->mnums = 0;
-  mat->mrows = 0;
-  mat->mcols = 0;
-  mat->mdeps = 0;
-}
-
-static void
-mat_set(Matrix *mat, int plane, float value)
-{
-  int i, j, k;
-
-  for (i = 0; i < mat->mrows; i++) {
-    for (j = 0; j < mat->mcols; j++) {
-      for (k = 0; k < mat->mdeps; k++) {
-        MR(mat, plane, i, j, k) = value;
-      }
-    }
-  }
-}
-
-static void
-mat_set_init(Matrix *mat)
-{
-  int i, j, k;
-
-  for (i = 0; i < mat->mrows; i++) {
-    for (j = 0; j < mat->mcols; j++) {
-      for (k = 0; k < mat->mdeps; k++) {
-        MR(mat, 0, i, j, k) = (float)(i * i) /
-                              (float)((mat->mrows - 1) * (mat->mrows - 1));
-      }
-    }
-  }
+  return (((size_t)i * (size_t)dims->mjmax) + (size_t)j) * (size_t)dims->mkmax + (size_t)k;
 }
 
 static float
-jacobi(int nn, Matrix *a, Matrix *b, Matrix *c,
-       Matrix *p, Matrix *bnd, Matrix *wrk1, Matrix *wrk2)
+jacobi(int nn,
+       const HimenoDims *dims,
+       const float *a,
+       const float *b,
+       const float *c,
+       float *p,
+       const float *bnd,
+       const float *wrk1,
+       float *wrk2)
 {
-  int i, j, k, n;
-  int imax, jmax, kmax;
-  float gosa, s0, ss;
+  int i;
+  int j;
+  int k;
+  int n;
+  float gosa;
+  float s0;
+  float ss;
+  size_t cell_count;
+  const float *a0;
+  const float *a1;
+  const float *a2;
+  const float *a3;
+  const float *b0;
+  const float *b1;
+  const float *b2;
+  const float *c0;
+  const float *c1;
+  const float *c2;
 
-  imax = p->mrows - 1;
-  jmax = p->mcols - 1;
-  kmax = p->mdeps - 1;
+  cell_count = himeno_grid_points(dims);
+  a0 = a;
+  a1 = a + cell_count;
+  a2 = a + cell_count * 2u;
+  a3 = a + cell_count * 3u;
+  b0 = b;
+  b1 = b + cell_count;
+  b2 = b + cell_count * 2u;
+  c0 = c;
+  c1 = c + cell_count;
+  c2 = c + cell_count * 2u;
 
   for (n = 0; n < nn; n++) {
     gosa = 0.0f;
 
-    for (i = 1; i < imax; i++) {
-      for (j = 1; j < jmax; j++) {
-        for (k = 1; k < kmax; k++) {
-          s0 = MR(a, 0, i, j, k) * MR(p, 0, i + 1, j, k)
-             + MR(a, 1, i, j, k) * MR(p, 0, i, j + 1, k)
-             + MR(a, 2, i, j, k) * MR(p, 0, i, j, k + 1)
-             + MR(b, 0, i, j, k)
-               * (MR(p, 0, i + 1, j + 1, k) - MR(p, 0, i + 1, j - 1, k)
-               -  MR(p, 0, i - 1, j + 1, k) + MR(p, 0, i - 1, j - 1, k))
-             + MR(b, 1, i, j, k)
-               * (MR(p, 0, i, j + 1, k + 1) - MR(p, 0, i, j - 1, k + 1)
-               -  MR(p, 0, i, j + 1, k - 1) + MR(p, 0, i, j - 1, k - 1))
-             + MR(b, 2, i, j, k)
-               * (MR(p, 0, i + 1, j, k + 1) - MR(p, 0, i - 1, j, k + 1)
-               -  MR(p, 0, i + 1, j, k - 1) + MR(p, 0, i - 1, j, k - 1))
-             + MR(c, 0, i, j, k) * MR(p, 0, i - 1, j, k)
-             + MR(c, 1, i, j, k) * MR(p, 0, i, j - 1, k)
-             + MR(c, 2, i, j, k) * MR(p, 0, i, j, k - 1)
-             + MR(wrk1, 0, i, j, k);
+    for (i = 1; i < dims->imax; i++) {
+      for (j = 1; j < dims->jmax; j++) {
+        for (k = 1; k < dims->kmax; k++) {
+          size_t center = index_3d(dims, i, j, k);
+          s0 = a0[center] * p[index_3d(dims, i + 1, j, k)]
+             + a1[center] * p[index_3d(dims, i, j + 1, k)]
+             + a2[center] * p[index_3d(dims, i, j, k + 1)]
+             + b0[center]
+               * (p[index_3d(dims, i + 1, j + 1, k)] - p[index_3d(dims, i + 1, j - 1, k)]
+               -  p[index_3d(dims, i - 1, j + 1, k)] + p[index_3d(dims, i - 1, j - 1, k)])
+             + b1[center]
+               * (p[index_3d(dims, i, j + 1, k + 1)] - p[index_3d(dims, i, j - 1, k + 1)]
+               -  p[index_3d(dims, i, j + 1, k - 1)] + p[index_3d(dims, i, j - 1, k - 1)])
+             + b2[center]
+               * (p[index_3d(dims, i + 1, j, k + 1)] - p[index_3d(dims, i - 1, j, k + 1)]
+               -  p[index_3d(dims, i + 1, j, k - 1)] + p[index_3d(dims, i - 1, j, k - 1)])
+             + c0[center] * p[index_3d(dims, i - 1, j, k)]
+             + c1[center] * p[index_3d(dims, i, j - 1, k)]
+             + c2[center] * p[index_3d(dims, i, j, k - 1)]
+             + wrk1[center];
 
-          ss = (s0 * MR(a, 3, i, j, k) - MR(p, 0, i, j, k))
-             * MR(bnd, 0, i, j, k);
-
+          ss = (s0 * a3[center] - p[center]) * bnd[center];
           gosa += ss * ss;
-          MR(wrk2, 0, i, j, k) = MR(p, 0, i, j, k) + omega * ss;
+          wrk2[center] = p[center] + omega * ss;
         }
       }
     }
 
-    for (i = 1; i < imax; i++) {
-      for (j = 1; j < jmax; j++) {
-        for (k = 1; k < kmax; k++) {
-          MR(p, 0, i, j, k) = MR(wrk2, 0, i, j, k);
+    for (i = 1; i < dims->imax; i++) {
+      for (j = 1; j < dims->jmax; j++) {
+        for (k = 1; k < dims->kmax; k++) {
+          size_t center = index_3d(dims, i, j, k);
+          p[center] = wrk2[center];
         }
       }
     }
@@ -377,4 +278,3 @@ second(void)
       ((double)(tm.tv_usec - base_usec)) / 1.0e6;
   return t;
 }
-
