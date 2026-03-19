@@ -6,6 +6,7 @@
 static size_t align_up_size(size_t value, size_t alignment);
 static int spans_overlap(const HimenoBufferSpan *lhs, const HimenoBufferSpan *rhs);
 static const char *buffer_role_name(HimenoBufferRole role);
+static int role_is_coeff(HimenoBufferRole role);
 static void format_failure(char *message, size_t message_size, const char *text);
 static int validate_dimensions(const HimenoDims *dims, char *message, size_t message_size);
 static int validate_layout(const HimenoLayout *layout, char *message, size_t message_size);
@@ -88,11 +89,13 @@ himeno_layout_init(HimenoLayout *layout, const HimenoDims *dims)
 
   size_t offset = 0;
   size_t cell_count = himeno_grid_points(dims);
-  size_t float_counts[HIMENO_BUFFER_COUNT] = {
+  size_t state_counts[4] = {
     cell_count,
     cell_count,
     cell_count,
     cell_count,
+  };
+  size_t coeff_counts[3] = {
     cell_count * 4u,
     cell_count * 3u,
     cell_count * 3u
@@ -100,13 +103,23 @@ himeno_layout_init(HimenoLayout *layout, const HimenoDims *dims)
   size_t i;
 
   layout->dims = *dims;
-  for (i = 0; i < HIMENO_BUFFER_COUNT; i++) {
+  for (i = 0; i < 4u; i++) {
     offset = align_up_size(offset, HIMENO_BUFFER_ALIGNMENT_FLOATS);
     layout->buffers[i].offset_floats = offset;
-    layout->buffers[i].float_count = float_counts[i];
-    offset += float_counts[i];
+    layout->buffers[i].float_count = state_counts[i];
+    offset += state_counts[i];
   }
-  layout->total_floats = align_up_size(offset, HIMENO_BUFFER_ALIGNMENT_FLOATS);
+  layout->state_floats = align_up_size(offset, HIMENO_BUFFER_ALIGNMENT_FLOATS);
+
+  offset = 0;
+  for (i = 0; i < 3u; i++) {
+    offset = align_up_size(offset, HIMENO_BUFFER_ALIGNMENT_FLOATS);
+    layout->buffers[HIMENO_BUFFER_A + i].offset_floats = offset;
+    layout->buffers[HIMENO_BUFFER_A + i].float_count = coeff_counts[i];
+    offset += coeff_counts[i];
+  }
+  layout->coeff_floats = align_up_size(offset, HIMENO_BUFFER_ALIGNMENT_FLOATS);
+  layout->total_floats = layout->state_floats + layout->coeff_floats;
 }
 
 void
@@ -145,8 +158,14 @@ himeno_problem_alloc(HimenoProblem *problem, const HimenoDims *dims)
   memset(problem->storage, 0, bytes);
 
   problem->layout = layout;
+  problem->state_storage = problem->storage;
+  problem->coeff_storage = problem->storage + layout.state_floats;
   for (i = 0; i < HIMENO_BUFFER_COUNT; i++) {
-    problem->buffers[i] = problem->storage + layout.buffers[i].offset_floats;
+    if (role_is_coeff((HimenoBufferRole)i)) {
+      problem->buffers[i] = problem->coeff_storage + layout.buffers[i].offset_floats;
+    } else {
+      problem->buffers[i] = problem->state_storage + layout.buffers[i].offset_floats;
+    }
   }
   return 1;
 }
@@ -253,9 +272,22 @@ himeno_problem_validate_layout(const HimenoProblem *problem, char *message, size
     format_failure(message, message_size, "storage pointer is not aligned for GPU-friendly buffers");
     return 0;
   }
+  if (problem->state_storage != problem->storage) {
+    format_failure(message, message_size, "mutable storage does not match the allocation base");
+    return 0;
+  }
+  if (problem->coeff_storage != problem->storage + problem->layout.state_floats) {
+    format_failure(message, message_size, "coefficient storage does not start after mutable storage");
+    return 0;
+  }
   for (i = 0; i < HIMENO_BUFFER_COUNT; i++) {
-    if (problem->buffers[i] != problem->storage + problem->layout.buffers[i].offset_floats) {
-      format_failure(message, message_size, "buffer pointer does not match the shared layout");
+    if (role_is_coeff((HimenoBufferRole)i)) {
+      if (problem->buffers[i] != problem->coeff_storage + problem->layout.buffers[i].offset_floats) {
+        format_failure(message, message_size, "coefficient buffer pointer does not match the shared layout");
+        return 0;
+      }
+    } else if (problem->buffers[i] != problem->state_storage + problem->layout.buffers[i].offset_floats) {
+      format_failure(message, message_size, "mutable buffer pointer does not match the shared layout");
       return 0;
     }
   }
@@ -272,15 +304,26 @@ himeno_problem_print_summary(const HimenoProblem *problem, FILE *out)
   }
   const HimenoLayout *layout = &problem->layout;
 
-  fprintf(out, "layout: mimax=%d mjmax=%d mkmax=%d total_floats=%zu\n",
+  fprintf(out, "layout: mimax=%d mjmax=%d mkmax=%d state_floats=%zu coeff_floats=%zu total_floats=%zu\n",
           layout->dims.mimax, layout->dims.mjmax, layout->dims.mkmax,
+          layout->state_floats, layout->coeff_floats,
           layout->total_floats);
-  for (i = 0; i < HIMENO_BUFFER_COUNT; i++) {
-    fprintf(out, "  %s: offset=%zu floats=%zu bytes=%zu\n",
+  fprintf(out, "  mutable storage:\n");
+  for (i = 0; i < 4u; i++) {
+    fprintf(out, "    %s: offset=%zu floats=%zu bytes=%zu\n",
             buffer_role_name((HimenoBufferRole)i),
             layout->buffers[i].offset_floats,
             layout->buffers[i].float_count,
             layout->buffers[i].float_count * sizeof(float));
+  }
+  fprintf(out, "  coefficient storage:\n");
+  for (i = 0; i < 3u; i++) {
+    size_t role = HIMENO_BUFFER_A + i;
+    fprintf(out, "    %s: offset=%zu floats=%zu bytes=%zu\n",
+            buffer_role_name((HimenoBufferRole)role),
+            layout->buffers[role].offset_floats,
+            layout->buffers[role].float_count,
+            layout->buffers[role].float_count * sizeof(float));
   }
 }
 
@@ -323,6 +366,12 @@ buffer_role_name(HimenoBufferRole role)
   return "?";
 }
 
+static int
+role_is_coeff(HimenoBufferRole role)
+{
+  return role >= HIMENO_BUFFER_A;
+}
+
 static void
 format_failure(char *message, size_t message_size, const char *text)
 {
@@ -360,33 +409,63 @@ validate_layout(const HimenoLayout *layout, char *message, size_t message_size)
     return 0;
   }
 
-  for (i = 0; i < HIMENO_BUFFER_COUNT; i++) {
+  if (layout->state_floats == 0u || layout->coeff_floats == 0u) {
+    format_failure(message, message_size, "storage groups must be non-empty");
+    return 0;
+  }
+  if (layout->state_floats + layout->coeff_floats != layout->total_floats) {
+    format_failure(message, message_size, "storage groups must sum to the total span");
+    return 0;
+  }
+
+  for (i = 0; i < 4u; i++) {
     if (layout->buffers[i].float_count == 0u) {
       format_failure(message, message_size, "buffer spans must be non-empty");
       return 0;
     }
   }
+  for (i = 0; i < 3u; i++) {
+    size_t role = HIMENO_BUFFER_A + i;
+    if (layout->buffers[role].float_count == 0u) {
+      format_failure(message, message_size, "buffer spans must be non-empty");
+      return 0;
+    }
+  }
 
-  for (i = 0; i < HIMENO_BUFFER_COUNT; i++) {
+  for (i = 0; i < 4u; i++) {
     if (layout->buffers[i].offset_floats % HIMENO_BUFFER_ALIGNMENT_FLOATS != 0u) {
       format_failure(message, message_size, "buffer offsets must be aligned");
       return 0;
     }
-    if (layout->buffers[i].offset_floats + layout->buffers[i].float_count > layout->total_floats) {
-      format_failure(message, message_size, "buffer span exceeds total storage");
+    if (layout->buffers[i].offset_floats + layout->buffers[i].float_count > layout->state_floats) {
+      format_failure(message, message_size, "mutable buffer span exceeds mutable storage");
       return 0;
     }
-    for (j = i + 1; j < HIMENO_BUFFER_COUNT; j++) {
+    for (j = i + 1; j < 4u; j++) {
       if (spans_overlap(&layout->buffers[i], &layout->buffers[j])) {
-        format_failure(message, message_size, "buffer spans overlap");
+        format_failure(message, message_size, "mutable buffer spans overlap");
         return 0;
       }
     }
   }
 
-  if (layout->total_floats == 0u) {
-    format_failure(message, message_size, "total storage must be non-zero");
-    return 0;
+  for (i = 0; i < 3u; i++) {
+    size_t role = HIMENO_BUFFER_A + i;
+    if (layout->buffers[role].offset_floats % HIMENO_BUFFER_ALIGNMENT_FLOATS != 0u) {
+      format_failure(message, message_size, "buffer offsets must be aligned");
+      return 0;
+    }
+    if (layout->buffers[role].offset_floats + layout->buffers[role].float_count > layout->coeff_floats) {
+      format_failure(message, message_size, "buffer span exceeds coefficient storage");
+      return 0;
+    }
+    for (j = i + 1; j < 3u; j++) {
+      size_t rhs_role = HIMENO_BUFFER_A + j;
+      if (spans_overlap(&layout->buffers[role], &layout->buffers[rhs_role])) {
+        format_failure(message, message_size, "buffer spans overlap");
+        return 0;
+      }
+    }
   }
 
   return 1;

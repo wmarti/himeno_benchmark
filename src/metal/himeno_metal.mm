@@ -46,12 +46,13 @@ static double read_target_seconds(int argc, char *argv[]);
 static double second(void);
 static bool setup_metal(MetalContext *ctx, const char *library_path);
 static void destroy_metal(MetalContext *ctx);
-static id<MTLBuffer> wrap_problem_storage(id<MTLDevice> device, HimenoProblem *problem);
+static id<MTLBuffer> wrap_problem_storage(id<MTLDevice> device, const void *storage, size_t bytes);
 static void require_buffer(const char *name, id<MTLBuffer> buffer);
 static MTLSize choose_threadgroup_size(id<MTLComputePipelineState> pipeline);
 static RunStats run_gpu_iterations(const MetalContext *ctx,
                                    HimenoProblem *problem,
-                                   id<MTLBuffer> storage_buffer,
+                                   id<MTLBuffer> state_buffer,
+                                   id<MTLBuffer> coeff_buffer,
                                    const HimenoDims *dims,
                                    const Params *params,
                                    int nn);
@@ -67,9 +68,10 @@ static float jacobi_cpu(int nn,
 static size_t index_3d(const HimenoDims *dims, int i, int j, int k);
 static float max_abs_diff(const float *lhs, const float *rhs, const HimenoDims *dims,
                           int *out_i, int *out_j, int *out_k);
-static size_t problem_bytes(const HimenoProblem *problem);
 static size_t role_offset_bytes(const HimenoProblem *problem, HimenoBufferRole role);
-static void copy_problem_storage(HimenoProblem *dst, const HimenoProblem *src);
+static size_t problem_state_bytes(const HimenoProblem *problem);
+static size_t problem_coeff_bytes(const HimenoProblem *problem);
+static void copy_problem_state(HimenoProblem *dst, const HimenoProblem *src);
 
 int
 main(int argc, char *argv[])
@@ -80,6 +82,7 @@ main(int argc, char *argv[])
     HimenoProblem cpu_problem;
     MetalContext ctx = { nil, nil, nil, nil };
     id<MTLBuffer> storage_buffer = nil;
+    id<MTLBuffer> coeff_buffer = nil;
     char size[10];
     char layout_message[128];
     double target_seconds;
@@ -130,7 +133,7 @@ main(int argc, char *argv[])
     }
 
     himeno_problem_fill(&gpu_problem);
-    copy_problem_storage(&cpu_problem, &gpu_problem);
+    himeno_problem_fill(&cpu_problem);
 
     if (!himeno_problem_validate_layout(&gpu_problem, layout_message, sizeof(layout_message))) {
       fprintf(stderr, "Invalid GPU layout: %s\n", layout_message);
@@ -152,8 +155,10 @@ main(int argc, char *argv[])
       goto cleanup;
     }
 
-    storage_buffer = wrap_problem_storage(ctx.device, &gpu_problem);
+    storage_buffer = wrap_problem_storage(ctx.device, gpu_problem.state_storage, problem_state_bytes(&gpu_problem));
+    coeff_buffer = wrap_problem_storage(ctx.device, gpu_problem.coeff_storage, problem_coeff_bytes(&gpu_problem));
     require_buffer("storage_buffer", storage_buffer);
+    require_buffer("coeff_buffer", coeff_buffer);
 
     params.mimax = (uint32_t)dims.mimax;
     params.mjmax = (uint32_t)dims.mjmax;
@@ -166,8 +171,8 @@ main(int argc, char *argv[])
     printf("Start rehearsal measurement process.\n");
     printf("Measure the performance in 3 times.\n\n");
 
-    copy_problem_storage(&gpu_problem, &cpu_problem);
-    rehearsal = run_gpu_iterations(&ctx, &gpu_problem, storage_buffer, &dims, &params, 3);
+    copy_problem_state(&gpu_problem, &cpu_problem);
+    rehearsal = run_gpu_iterations(&ctx, &gpu_problem, storage_buffer, coeff_buffer, &dims, &params, 3);
     printf("GPU rehearsal MFLOPS: %.6f time(s): %.6f\n\n",
            rehearsal.mflops, rehearsal.seconds);
 
@@ -180,8 +185,8 @@ main(int argc, char *argv[])
     printf("The loop will be executed %d times.\n", nn);
     printf("Target seconds: %.3f\n\n", target_seconds);
 
-    copy_problem_storage(&gpu_problem, &cpu_problem);
-    actual = run_gpu_iterations(&ctx, &gpu_problem, storage_buffer, &dims, &params, nn);
+    copy_problem_state(&gpu_problem, &cpu_problem);
+    actual = run_gpu_iterations(&ctx, &gpu_problem, storage_buffer, coeff_buffer, &dims, &params, nn);
     gpu_seconds = actual.seconds;
     gpu_mflops = actual.mflops;
 
@@ -222,6 +227,7 @@ main(int argc, char *argv[])
 
   cleanup:
     storage_buffer = nil;
+    coeff_buffer = nil;
     destroy_metal(&ctx);
     himeno_problem_free(&cpu_problem);
     himeno_problem_free(&gpu_problem);
@@ -339,10 +345,9 @@ destroy_metal(MetalContext *ctx)
 }
 
 static id<MTLBuffer>
-wrap_problem_storage(id<MTLDevice> device, HimenoProblem *problem)
+wrap_problem_storage(id<MTLDevice> device, const void *storage, size_t bytes)
 {
-  size_t bytes = problem_bytes(problem);
-  return [device newBufferWithBytesNoCopy:problem->storage
+  return [device newBufferWithBytesNoCopy:(void *)storage
                                    length:bytes
                                   options:MTLResourceStorageModeShared
                               deallocator:nil];
@@ -375,7 +380,8 @@ choose_threadgroup_size(id<MTLComputePipelineState> pipeline)
 static RunStats
 run_gpu_iterations(const MetalContext *ctx,
                    HimenoProblem *problem,
-                   id<MTLBuffer> storage_buffer,
+                   id<MTLBuffer> state_buffer,
+                   id<MTLBuffer> coeff_buffer,
                    const HimenoDims *dims,
                    const Params *params,
                    int nn)
@@ -386,13 +392,13 @@ run_gpu_iterations(const MetalContext *ctx,
   float *p = himeno_problem_buffer(problem, HIMENO_BUFFER_P);
   float *wrk2 = himeno_problem_buffer(problem, HIMENO_BUFFER_WRK2);
   size_t p_bytes = problem->layout.buffers[HIMENO_BUFFER_P].float_count * sizeof(float);
-  size_t a_offset = role_offset_bytes(problem, HIMENO_BUFFER_A);
-  size_t b_offset = role_offset_bytes(problem, HIMENO_BUFFER_B);
-  size_t c_offset = role_offset_bytes(problem, HIMENO_BUFFER_C);
   size_t p_offset = role_offset_bytes(problem, HIMENO_BUFFER_P);
   size_t bnd_offset = role_offset_bytes(problem, HIMENO_BUFFER_BND);
   size_t wrk1_offset = role_offset_bytes(problem, HIMENO_BUFFER_WRK1);
   size_t wrk2_offset = role_offset_bytes(problem, HIMENO_BUFFER_WRK2);
+  size_t a_offset = role_offset_bytes(problem, HIMENO_BUFFER_A);
+  size_t b_offset = role_offset_bytes(problem, HIMENO_BUFFER_B);
+  size_t c_offset = role_offset_bytes(problem, HIMENO_BUFFER_C);
   double t0 = second();
 
   for (int n = 0; n < nn; n++) {
@@ -401,18 +407,19 @@ run_gpu_iterations(const MetalContext *ctx,
     id<MTLCommandBuffer> cb = [ctx->queue commandBuffer];
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
     [enc setComputePipelineState:ctx->pipeline];
-    [enc setBuffer:storage_buffer offset:a_offset atIndex:0];
-    [enc setBuffer:storage_buffer offset:b_offset atIndex:1];
-    [enc setBuffer:storage_buffer offset:c_offset atIndex:2];
-    [enc setBuffer:storage_buffer offset:p_offset atIndex:3];
-    [enc setBuffer:storage_buffer offset:bnd_offset atIndex:4];
-    [enc setBuffer:storage_buffer offset:wrk1_offset atIndex:5];
-    [enc setBuffer:storage_buffer offset:wrk2_offset atIndex:6];
+    [enc setBuffer:coeff_buffer offset:a_offset atIndex:0];
+    [enc setBuffer:coeff_buffer offset:b_offset atIndex:1];
+    [enc setBuffer:coeff_buffer offset:c_offset atIndex:2];
+    [enc setBuffer:state_buffer offset:p_offset atIndex:3];
+    [enc setBuffer:state_buffer offset:bnd_offset atIndex:4];
+    [enc setBuffer:state_buffer offset:wrk1_offset atIndex:5];
+    [enc setBuffer:state_buffer offset:wrk2_offset atIndex:6];
     [enc setBytes:params length:sizeof(*params) atIndex:7];
     [enc dispatchThreads:grid threadsPerThreadgroup:tg];
     [enc endEncoding];
     [cb commit];
     [cb waitUntilCompleted];
+
     memcpy(p, wrk2, p_bytes);
   }
 
@@ -551,9 +558,15 @@ max_abs_diff(const float *lhs, const float *rhs, const HimenoDims *dims,
 }
 
 static size_t
-problem_bytes(const HimenoProblem *problem)
+problem_state_bytes(const HimenoProblem *problem)
 {
-  return problem->layout.total_floats * sizeof(float);
+  return problem->layout.state_floats * sizeof(float);
+}
+
+static size_t
+problem_coeff_bytes(const HimenoProblem *problem)
+{
+  return problem->layout.coeff_floats * sizeof(float);
 }
 
 static size_t
@@ -563,7 +576,7 @@ role_offset_bytes(const HimenoProblem *problem, HimenoBufferRole role)
 }
 
 static void
-copy_problem_storage(HimenoProblem *dst, const HimenoProblem *src)
+copy_problem_state(HimenoProblem *dst, const HimenoProblem *src)
 {
-  memcpy(dst->storage, src->storage, problem_bytes(src));
+  memcpy(dst->state_storage, src->state_storage, problem_state_bytes(src));
 }

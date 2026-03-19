@@ -33,14 +33,17 @@ typedef struct {
 typedef struct {
   HimenoDims dims;
   HimenoBufferSpan buffers[HIMENO_BUFFER_COUNT];
+  size_t state_floats;
+  size_t coeff_floats;
   size_t total_floats;
 } HimenoLayout;
 
 typedef struct {
   HimenoLayout layout;
   float *storage;
+  float *state_storage;
+  float *coeff_storage;
   float *buffers[HIMENO_BUFFER_COUNT];
 } HimenoProblem;
 
 #endif
-
