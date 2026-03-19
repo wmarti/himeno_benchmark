@@ -5,6 +5,10 @@
 
 #include <stdio.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum {
   HIMENO_SIZE_XS = 0,
   HIMENO_SIZE_S = 1,
@@ -28,5 +32,8 @@ void himeno_problem_fill(HimenoProblem *problem);
 int himeno_problem_validate_layout(const HimenoProblem *problem, char *message, size_t message_size);
 void himeno_problem_print_summary(const HimenoProblem *problem, FILE *out);
 
+#ifdef __cplusplus
+}
 #endif
 
+#endif
