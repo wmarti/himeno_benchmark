@@ -95,6 +95,56 @@ Compared to the first accepted node in each family line:
 
 For the layout family, the first accepted Metal-only layout node was `ml-1-1` at `11701.717773 MFLOPS`, so the Metal-only lineage improvement was `1.23x`.
 
+## Tree Visualization
+
+Condensed final tree with labeled statuses and notable leaf outcomes:
+
+```mermaid
+flowchart TD
+    baseline["baseline\nreference\n8382.95 MFLOPS"]
+
+    baseline --> cn1["cn-1\ncandidate\n9433.97"]
+    cn1 --> cn12["cn-1-2\ncandidate\n9548.70"]
+    cn12 --> cn124["cn-1-2-4\ncandidate\n10516.89"]
+    cn124 --> cn1246["cn-1-2-4-6\nchampion\n10700.08"]
+    cn124 --> cn1243["cn-1-2-4-3\ndead-end\ncorrectness-suspect"]
+    cn124 --> cn1244["cn-1-2-4-4\ndead-end\n9142.89"]
+    cn124 --> cn1245["cn-1-2-4-5\ndead-end\n9861.27"]
+
+    baseline --> ml1["ml-1\ncandidate\n9634.26"]
+    ml1 --> ml11["ml-1-1\ncandidate\n11701.72"]
+    ml11 --> ml112["ml-1-1-2\ncandidate\n12742.50"]
+    ml112 --> ml1121["ml-1-1-2-1\ncandidate\n13336.26"]
+    ml1121 --> ml11214["ml-1-1-2-1-4\ncandidate\n14190.98"]
+    ml11214 --> ml112141["ml-1-1-2-1-4-1\nchampion\n14440.84"]
+    ml1121 --> ml11213["ml-1-1-2-1-3\ncandidate\n13737.09"]
+    ml112 --> ml1122["ml-1-1-2-2\ndead-end"]
+
+    baseline --> mp1["mp-1\ncandidate\n11748.14"]
+    mp1 --> mp11["mp-1-1\ncandidate\n12143.01"]
+    mp11 --> mp111["mp-1-1-1\ncandidate\n13167.01"]
+    mp111 --> mp1112["mp-1-1-1-2\ncandidate\n17059.89"]
+    mp1112 --> mp11122["mp-1-1-1-2-2\ncandidate\n32827.57"]
+    mp11122 --> mp111221["mp-1-1-1-2-2-1\ncandidate\n71168.05"]
+    mp111221 --> mp1112211["mp-1-1-1-2-2-1-1\nchampion\n100774.39"]
+    mp111221 --> mp1112212["mp-1-1-1-2-2-1-2\ndead-end\n62165.62"]
+    mp111221 --> mp1112213["mp-1-1-1-2-2-1-3\ncandidate\n84160.22"]
+    mp11122 --> mp111222["mp-1-1-1-2-2-2\ncandidate\n54367.63"]
+    mp11122 --> mp111223["mp-1-1-1-2-2-3\ncandidate\n49249.71"]
+    mp111 --> mp1111["mp-1-1-1-1\ndead-end"]
+    mp11 --> mp112["mp-1-1-2\ndead-end"]
+
+    classDef champion fill:#dcfce7,stroke:#166534,stroke-width:2px;
+    classDef candidate fill:#dbeafe,stroke:#1d4ed8,stroke-width:1px;
+    classDef dead fill:#fee2e2,stroke:#b91c1c,stroke-width:1px;
+    classDef reference fill:#f3f4f6,stroke:#374151,stroke-width:1px;
+
+    class baseline reference;
+    class cn1,cn12,cn124,ml1,ml11,ml112,ml1121,ml11214,ml11213,mp1,mp11,mp111,mp1112,mp11122,mp111221,mp1112213,mp111222,mp111223 candidate;
+    class cn1246,ml112141,mp1112211 champion;
+    class cn1243,cn1244,cn1245,ml1122,mp1112212,mp1111,mp112 dead;
+```
+
 ## Winning Lineages
 
 CPU winning lineage:
