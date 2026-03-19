@@ -333,6 +333,7 @@ jacobi(int nn,
   int i, j, k, n;
   int imax, jmax, kmax;
   float gosa, s0, ss;
+  const int j_strip = 8;
   const size_t row_stride = (size_t)p->mcols * (size_t)p->mdeps;
   const size_t col_stride = (size_t)p->mdeps;
   const size_t plane_stride = row_stride * (size_t)p->mrows;
@@ -361,114 +362,118 @@ jacobi(int nn,
     for (i = 1; i < imax; i++) {
       const size_t i_base = (size_t)i * row_stride;
 
-      for (j = 1; j < jmax; j++) {
-        const size_t j_base = (size_t)j * col_stride;
-        const size_t idx_base = i_base + j_base + 1;
-        const size_t im1_base = i_base - row_stride;
-        const size_t jm1_base = j_base - col_stride;
-        const float *restrict p_im1_jm1 = p_data + im1_base + jm1_base;
-        const float *restrict p_im1_j = p_im1_jm1 + col_stride;
-        const float *restrict p_im1_jp1 = p_im1_j + col_stride;
-        const float *restrict p_i_jm1 = p_im1_jm1 + row_stride;
-        const float *restrict p_i_j = p_i_jm1 + col_stride;
-        const float *restrict p_i_jp1 = p_i_j + col_stride;
-        const float *restrict p_ip1_jm1 = p_i_jm1 + row_stride;
-        const float *restrict p_ip1_j = p_ip1_jm1 + col_stride;
-        const float *restrict p_ip1_jp1 = p_i_jp1 + row_stride;
-        const float *restrict a0_row = a_data + idx_base;
-        const float *restrict a1_row = a0_row + plane_stride;
-        const float *restrict a2_row = a1_row + plane_stride;
-        const float *restrict a3_row = a2_row + plane_stride;
-        const float *restrict b0_row = b_data + idx_base;
-        const float *restrict b1_row = b0_row + plane_stride;
-        const float *restrict b2_row = b1_row + plane_stride;
-        const float *restrict c0_row = c_data + idx_base;
-        const float *restrict c1_row = c0_row + plane_stride;
-        const float *restrict c2_row = c1_row + plane_stride;
-        const float *restrict bnd_row = bnd_data + idx_base;
-        const float *restrict wrk1_row = wrk1_data + idx_base;
-        float *restrict wrk2_row = wrk2_data + idx_base;
-        size_t idx = idx_base;
-        float p_im1_jm1_km1 = p_im1_jm1[0];
-        float p_im1_jm1_k = p_im1_jm1[1];
-        float p_im1_jm1_kp1 = p_im1_jm1[2];
-        float p_im1_j_km1 = p_im1_j[0];
-        float p_im1_j_k = p_im1_j[1];
-        float p_im1_j_kp1 = p_im1_j[2];
-        float p_im1_jp1_km1 = p_im1_jp1[0];
-        float p_im1_jp1_k = p_im1_jp1[1];
-        float p_im1_jp1_kp1 = p_im1_jp1[2];
-        float p_i_jm1_km1 = p_i_jm1[0];
-        float p_i_jm1_k = p_i_jm1[1];
-        float p_i_jm1_kp1 = p_i_jm1[2];
-        float p_i_j_km1 = p_i_j[0];
-        float p_i_j_k = p_i_j[1];
-        float p_i_j_kp1 = p_i_j[2];
-        float p_i_jp1_km1 = p_i_jp1[0];
-        float p_i_jp1_k = p_i_jp1[1];
-        float p_i_jp1_kp1 = p_i_jp1[2];
-        float p_ip1_jm1_km1 = p_ip1_jm1[0];
-        float p_ip1_jm1_k = p_ip1_jm1[1];
-        float p_ip1_jm1_kp1 = p_ip1_jm1[2];
-        float p_ip1_j_km1 = p_ip1_j[0];
-        float p_ip1_j_k = p_ip1_j[1];
-        float p_ip1_j_kp1 = p_ip1_j[2];
-        float p_ip1_jp1_km1 = p_ip1_jp1[0];
-        float p_ip1_jp1_k = p_ip1_jp1[1];
-        float p_ip1_jp1_kp1 = p_ip1_jp1[2];
+      for (int j_block = 1; j_block < jmax; j_block += j_strip) {
+        const int j_limit = j_block + j_strip < jmax ? j_block + j_strip : jmax;
 
-        for (k = 1; k < kmax; k++, idx++) {
-          const float p_center = p_i_j_k;
-          const float a0 = a0_row[0];
-          const float a1 = a1_row[0];
-          const float a2 = a2_row[0];
-          const float a3 = a3_row[0];
-          const float b0 = b0_row[0];
-          const float b1 = b1_row[0];
-          const float b2 = b2_row[0];
-          const float c0 = c0_row[0];
-          const float c1 = c1_row[0];
-          const float c2 = c2_row[0];
+        for (j = j_block; j < j_limit; j++) {
+          const size_t j_base = (size_t)j * col_stride;
+          const size_t idx_base = i_base + j_base + 1;
+          const size_t im1_base = i_base - row_stride;
+          const size_t jm1_base = j_base - col_stride;
+          const float *restrict p_im1_jm1 = p_data + im1_base + jm1_base;
+          const float *restrict p_im1_j = p_im1_jm1 + col_stride;
+          const float *restrict p_im1_jp1 = p_im1_j + col_stride;
+          const float *restrict p_i_jm1 = p_im1_jm1 + row_stride;
+          const float *restrict p_i_j = p_i_jm1 + col_stride;
+          const float *restrict p_i_jp1 = p_i_j + col_stride;
+          const float *restrict p_ip1_jm1 = p_i_jm1 + row_stride;
+          const float *restrict p_ip1_j = p_ip1_jm1 + col_stride;
+          const float *restrict p_ip1_jp1 = p_i_jp1 + row_stride;
+          const float *restrict a0_row = a_data + idx_base;
+          const float *restrict a1_row = a0_row + plane_stride;
+          const float *restrict a2_row = a1_row + plane_stride;
+          const float *restrict a3_row = a2_row + plane_stride;
+          const float *restrict b0_row = b_data + idx_base;
+          const float *restrict b1_row = b0_row + plane_stride;
+          const float *restrict b2_row = b1_row + plane_stride;
+          const float *restrict c0_row = c_data + idx_base;
+          const float *restrict c1_row = c0_row + plane_stride;
+          const float *restrict c2_row = c1_row + plane_stride;
+          const float *restrict bnd_row = bnd_data + idx_base;
+          const float *restrict wrk1_row = wrk1_data + idx_base;
+          float *restrict wrk2_row = wrk2_data + idx_base;
+          size_t idx = idx_base;
+          float p_im1_jm1_km1 = p_im1_jm1[0];
+          float p_im1_jm1_k = p_im1_jm1[1];
+          float p_im1_jm1_kp1 = p_im1_jm1[2];
+          float p_im1_j_km1 = p_im1_j[0];
+          float p_im1_j_k = p_im1_j[1];
+          float p_im1_j_kp1 = p_im1_j[2];
+          float p_im1_jp1_km1 = p_im1_jp1[0];
+          float p_im1_jp1_k = p_im1_jp1[1];
+          float p_im1_jp1_kp1 = p_im1_jp1[2];
+          float p_i_jm1_km1 = p_i_jm1[0];
+          float p_i_jm1_k = p_i_jm1[1];
+          float p_i_jm1_kp1 = p_i_jm1[2];
+          float p_i_j_km1 = p_i_j[0];
+          float p_i_j_k = p_i_j[1];
+          float p_i_j_kp1 = p_i_j[2];
+          float p_i_jp1_km1 = p_i_jp1[0];
+          float p_i_jp1_k = p_i_jp1[1];
+          float p_i_jp1_kp1 = p_i_jp1[2];
+          float p_ip1_jm1_km1 = p_ip1_jm1[0];
+          float p_ip1_jm1_k = p_ip1_jm1[1];
+          float p_ip1_jm1_kp1 = p_ip1_jm1[2];
+          float p_ip1_j_km1 = p_ip1_j[0];
+          float p_ip1_j_k = p_ip1_j[1];
+          float p_ip1_j_kp1 = p_ip1_j[2];
+          float p_ip1_jp1_km1 = p_ip1_jp1[0];
+          float p_ip1_jp1_k = p_ip1_jp1[1];
+          float p_ip1_jp1_kp1 = p_ip1_jp1[2];
 
-          s0 = a0 * p_ip1_j_k
-             + a1 * p_i_jp1_k
-             + a2 * p_i_j_kp1
-             + b0 * (p_ip1_jp1_k - p_ip1_jm1_k - p_im1_jp1_k + p_im1_jm1_k)
-             + b1 * (p_i_jp1_kp1 - p_i_jm1_kp1 - p_i_jp1_km1 + p_i_jm1_km1)
-             + b2 * (p_ip1_j_kp1 - p_im1_j_kp1 - p_ip1_j_km1 + p_im1_j_km1)
-          + c0 * p_data[idx - row_stride]
-          + c1 * p_data[idx - col_stride]
-          + c2 * p_data[idx - 1]
-          + wrk1_row[0];
+          for (k = 1; k < kmax; k++, idx++) {
+            const float p_center = p_i_j_k;
+            const float a0 = a0_row[0];
+            const float a1 = a1_row[0];
+            const float a2 = a2_row[0];
+            const float a3 = a3_row[0];
+            const float b0 = b0_row[0];
+            const float b1 = b1_row[0];
+            const float b2 = b2_row[0];
+            const float c0 = c0_row[0];
+            const float c1 = c1_row[0];
+            const float c2 = c2_row[0];
 
-          ss = (s0 * a3 - p_center) * bnd_row[0];
+            s0 = a0 * p_ip1_j_k
+               + a1 * p_i_jp1_k
+               + a2 * p_i_j_kp1
+               + b0 * (p_ip1_jp1_k - p_ip1_jm1_k - p_im1_jp1_k + p_im1_jm1_k)
+               + b1 * (p_i_jp1_kp1 - p_i_jm1_kp1 - p_i_jp1_km1 + p_i_jm1_km1)
+               + b2 * (p_ip1_j_kp1 - p_im1_j_kp1 - p_ip1_j_km1 + p_im1_j_km1)
+               + c0 * p_data[idx - row_stride]
+               + c1 * p_data[idx - col_stride]
+               + c2 * p_data[idx - 1]
+               + wrk1_row[0];
 
-          gosa += ss * ss;
-          wrk2_row[0] = p_center + omega * ss;
+            ss = (s0 * a3 - p_center) * bnd_row[0];
 
-          SHIFT_NEIGHBOR_ROW(p_im1_jm1_km1, p_im1_jm1_k, p_im1_jm1_kp1, p_im1_jm1);
-          SHIFT_NEIGHBOR_ROW(p_im1_j_km1, p_im1_j_k, p_im1_j_kp1, p_im1_j);
-          SHIFT_NEIGHBOR_ROW(p_im1_jp1_km1, p_im1_jp1_k, p_im1_jp1_kp1, p_im1_jp1);
-          SHIFT_NEIGHBOR_ROW(p_i_jm1_km1, p_i_jm1_k, p_i_jm1_kp1, p_i_jm1);
-          SHIFT_NEIGHBOR_ROW(p_i_j_km1, p_i_j_k, p_i_j_kp1, p_i_j);
-          SHIFT_NEIGHBOR_ROW(p_i_jp1_km1, p_i_jp1_k, p_i_jp1_kp1, p_i_jp1);
-          SHIFT_NEIGHBOR_ROW(p_ip1_jm1_km1, p_ip1_jm1_k, p_ip1_jm1_kp1, p_ip1_jm1);
-          SHIFT_NEIGHBOR_ROW(p_ip1_j_km1, p_ip1_j_k, p_ip1_j_kp1, p_ip1_j);
-          SHIFT_NEIGHBOR_ROW(p_ip1_jp1_km1, p_ip1_jp1_k, p_ip1_jp1_kp1, p_ip1_jp1);
-          idx++;
-          a0_row++;
-          a1_row++;
-          a2_row++;
-          a3_row++;
-          b0_row++;
-          b1_row++;
-          b2_row++;
-          c0_row++;
-          c1_row++;
-          c2_row++;
-          bnd_row++;
-          wrk1_row++;
-          wrk2_row++;
+            gosa += ss * ss;
+            wrk2_row[0] = p_center + omega * ss;
+
+            SHIFT_NEIGHBOR_ROW(p_im1_jm1_km1, p_im1_jm1_k, p_im1_jm1_kp1, p_im1_jm1);
+            SHIFT_NEIGHBOR_ROW(p_im1_j_km1, p_im1_j_k, p_im1_j_kp1, p_im1_j);
+            SHIFT_NEIGHBOR_ROW(p_im1_jp1_km1, p_im1_jp1_k, p_im1_jp1_kp1, p_im1_jp1);
+            SHIFT_NEIGHBOR_ROW(p_i_jm1_km1, p_i_jm1_k, p_i_jm1_kp1, p_i_jm1);
+            SHIFT_NEIGHBOR_ROW(p_i_j_km1, p_i_j_k, p_i_j_kp1, p_i_j);
+            SHIFT_NEIGHBOR_ROW(p_i_jp1_km1, p_i_jp1_k, p_i_jp1_kp1, p_i_jp1);
+            SHIFT_NEIGHBOR_ROW(p_ip1_jm1_km1, p_ip1_jm1_k, p_ip1_jm1_kp1, p_ip1_jm1);
+            SHIFT_NEIGHBOR_ROW(p_ip1_j_km1, p_ip1_j_k, p_ip1_j_kp1, p_ip1_j);
+            SHIFT_NEIGHBOR_ROW(p_ip1_jp1_km1, p_ip1_jp1_k, p_ip1_jp1_kp1, p_ip1_jp1);
+            idx++;
+            a0_row++;
+            a1_row++;
+            a2_row++;
+            a3_row++;
+            b0_row++;
+            b1_row++;
+            b2_row++;
+            c0_row++;
+            c1_row++;
+            c2_row++;
+            bnd_row++;
+            wrk1_row++;
+            wrk2_row++;
+          }
         }
       }
     }
