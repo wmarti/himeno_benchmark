@@ -80,7 +80,7 @@ kernel void himeno_jacobi_tiled(device const float *a [[buffer(0)]],
 {
   constexpr uint tile_i = 4u;
   constexpr uint tile_j = 4u;
-  constexpr uint tile_k = 4u;
+  constexpr uint tile_k = 8u;
   constexpr uint tg_i = tile_i + 2u;
   constexpr uint tg_j = tile_j + 2u;
   constexpr uint tg_k = tile_k + 2u;
