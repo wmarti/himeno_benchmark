@@ -1,6 +1,6 @@
 # Progress Dashboard
 
-_Generated at 2026-03-19T07:59:59.889376+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
+_Generated at 2026-03-19T08:04:25.649411+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
 
 ## Objective
 
@@ -34,8 +34,15 @@ Port and optimize the Himeno benchmark on Apple Silicon while preserving a repro
 - `cn-1-2-3`: `candidate`. Parent `cn-1-2`. Hypothesis: Replace compiler-guided loop reshaping with an explicit NEON implementation of the hot k-loop so the CPU path has a real SIMD trial rather than scalar scheduling tweaks.. Latest accepted: `10397.534096` MFLOPS (`backend=cpu`, `profile=iterate`, `size=XS`)
 - `ml-1-1-2`: `candidate`. Parent `ml-1-1`. Hypothesis: Pack the a/b/c coefficient planes into a GPU-oriented per-cell view and teach the working Metal path to consume it directly, reducing plane-stride address arithmetic in the kernel.. Latest accepted: `12742.495117` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`)
 - `mp-1-1-1`: `candidate`. Parent `mp-1-1`. Hypothesis: Seed both ping-pong buffers with valid boundary cells once, keep the kernel interior-only, and eliminate the CPU-side boundary copy that mp-1-1 still performs after every dispatch.. Latest accepted: `13167.008789` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`)
+- `cn-1-2-4-3`: `active`. Parent `cn-1-2-4`. Hypothesis: Allocate matrices with explicit cache-line alignment and use alignment assumptions in the carry-forward stencil path so Clang can schedule or vectorize the inner loop with fewer misaligned loads on Apple Silicon.. No accepted results yet.
+- `cn-1-2-4-4`: `active`. Parent `cn-1-2-4`. Hypothesis: Process the interior in short j-strips so adjacent row windows stay hotter in L1 and L2 cache while keeping the proven carry-forward k-loop intact.. No accepted results yet.
 - `mp-1-1-1-2`: `candidate`. Parent `mp-1-1-1`. Hypothesis: Now that mp-1-1-1 no longer needs CPU boundary sync, encode multiple ping-pong iterations per command buffer to reduce driver and submission overhead.. Latest accepted: `17059.886719` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`)
+- `ml-1-1-2-1-3`: `active`. Parent `ml-1-1-2-1`. Hypothesis: Copy the packed coefficient region into a private Metal buffer once per run so the GPU reads coefficients from a GPU-optimized storage mode instead of CPU-visible shared memory.. No accepted results yet.
+- `ml-1-1-2-1-4`: `active`. Parent `ml-1-1-2-1`. Hypothesis: Upload coeff_pack, bnd, and wrk1 into dedicated read-only private buffers so the timed loop touches only the ping-pong state buffers and avoids CPU-visible input traffic.. No accepted results yet.
 - `mp-1-1-1-2-1`: `candidate`. Parent `mp-1-1-1-2`. Hypothesis: Test larger or adaptive iterations-per-command-buffer on top of mp-1-1-1-2 to see whether Apple GPU submission overhead still dominates beyond the current batch size of eight.. Latest accepted: `30252.912109` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`)
+- `mp-1-1-1-2-2-1`: `active`. Parent `mp-1-1-1-2-2`. Hypothesis: Retune iterations per command buffer for the tiled kernel, because the optimal batch depth likely changed after the large kernel-level speedup.. No accepted results yet.
+- `mp-1-1-1-2-2-2`: `active`. Parent `mp-1-1-1-2-2`. Hypothesis: Replace the symmetric 4x4x4 tile with an asymmetric shape that gives more lanes to the contiguous k axis, improving threadgroup reuse and global load coalescing on Apple GPUs.. No accepted results yet.
+- `mp-1-1-1-2-2-3`: `active`. Parent `mp-1-1-1-2-2`. Hypothesis: Have each thread update two interior k positions from the same loaded neighborhood so the tiled kernel amortizes threadgroup loads over more stencil work.. No accepted results yet.
 
 ## Recent Accepted Results
 
