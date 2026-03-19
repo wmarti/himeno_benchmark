@@ -1,6 +1,6 @@
 # Progress Dashboard
 
-_Generated at 2026-03-19T06:42:29.424871+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
+_Generated at 2026-03-19T06:43:19.513981+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
 
 ## Objective
 
@@ -17,15 +17,16 @@ Port and optimize the Himeno benchmark on Apple Silicon while preserving a repro
 
 - `cn` / `cpu-neon`: `planned`. no accepted results yet. Focus: SIMD-oriented CPU experiments for comparison against Metal
 - `ml` / `metal-layout`: `planned`. no accepted results yet. Focus: Data-layout experiments for the Metal implementation
-- `mp` / `metal-port`: `planned`. no accepted results yet. Focus: Correctness-first Apple GPU port of the Jacobi kernel
+- `mp` / `metal-port`: `active`. no accepted results yet. Focus: Correctness-first Apple GPU port of the Jacobi kernel
 - `mt` / `metal-tiled`: `planned`. no accepted results yet. Focus: Threadgroup-memory and tiling experiments for the Metal path
 
 ## Active Nodes
 
 - `cn`: `planned`. Parent `baseline`. Hypothesis: Explore the cpu-neon strategy family.. No accepted results yet.
 - `ml`: `planned`. Parent `baseline`. Hypothesis: Explore the metal-layout strategy family.. No accepted results yet.
-- `mp`: `planned`. Parent `baseline`. Hypothesis: Explore the metal-port strategy family.. No accepted results yet.
+- `mp`: `active`. Parent `baseline`. Hypothesis: Explore the metal-port strategy family.. No accepted results yet.
 - `mt`: `planned`. Parent `baseline`. Hypothesis: Explore the metal-tiled strategy family.. No accepted results yet.
+- `mp-1`: `active`. Parent `mp`. Hypothesis: First correctness-first Metal implementation of the Himeno kernel. No accepted results yet.
 
 ## Recent Accepted Results
 

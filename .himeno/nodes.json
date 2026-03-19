@@ -27,7 +27,7 @@
       "path": null,
       "branch": "opt/metal-port/root",
       "worktree": "../himeno_benchmark-worktrees/mp",
-      "status": "planned",
+      "status": "active",
       "focus": "Correctness-first Apple GPU port of the Jacobi kernel",
       "hypothesis": "Explore the metal-port strategy family.",
       "doc": "nodes/mp.md",
@@ -80,6 +80,22 @@
       "hypothesis": "Explore the cpu-neon strategy family.",
       "doc": "nodes/cn.md",
       "created_at": "2026-03-19T06:42:29.424008+00:00"
+    },
+    {
+      "id": "mp-1",
+      "title": "Metal Port 1",
+      "parent": "mp",
+      "kind": "experiment",
+      "family_slug": "metal-port",
+      "family_code": "mp",
+      "path": "1",
+      "branch": "opt/metal-port/1",
+      "worktree": "../himeno_benchmark-worktrees/mp-1",
+      "status": "active",
+      "focus": "",
+      "hypothesis": "First correctness-first Metal implementation of the Himeno kernel",
+      "doc": "nodes/mp-1.md",
+      "created_at": "2026-03-19T06:42:49.269687+00:00"
     }
   ]
 }
