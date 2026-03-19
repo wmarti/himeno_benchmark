@@ -355,52 +355,148 @@ jacobi(int nn,
       const size_t i_base = (size_t)i * row_stride;
 
       for (j = 1; j < jmax; j++) {
-        size_t idx = i_base + (size_t)j * col_stride + 1;
+        const size_t j_base = (size_t)j * col_stride;
+        const size_t block_base = i_base + j_base + 1;
+        const size_t im1_base = i_base - row_stride;
+        const size_t jm1_base = j_base - col_stride;
+        const float *restrict p_row = p_data + block_base;
+        const float *restrict p_im1_jm1 = p_data + im1_base + jm1_base + 1;
+        const float *restrict p_im1_j = p_im1_jm1 + col_stride;
+        const float *restrict p_im1_jp1 = p_im1_j + col_stride;
+        const float *restrict p_i_jm1 = p_im1_jm1 + row_stride;
+        const float *restrict p_i_j = p_i_jm1 + col_stride;
+        const float *restrict p_i_jp1 = p_i_j + col_stride;
+        const float *restrict p_ip1_jm1 = p_i_jm1 + row_stride;
+        const float *restrict p_ip1_j = p_ip1_jm1 + col_stride;
+        const float *restrict p_ip1_jp1 = p_i_jp1 + row_stride;
+        const float *restrict a0_row = a_data + block_base;
+        const float *restrict a1_row = a0_row + plane_stride;
+        const float *restrict a2_row = a1_row + plane_stride;
+        const float *restrict a3_row = a2_row + plane_stride;
+        const float *restrict b0_row = b_data + block_base;
+        const float *restrict b1_row = b0_row + plane_stride;
+        const float *restrict b2_row = b1_row + plane_stride;
+        const float *restrict c0_row = c_data + block_base;
+        const float *restrict c1_row = c0_row + plane_stride;
+        const float *restrict c2_row = c1_row + plane_stride;
+        const float *restrict bnd_row = bnd_data + block_base;
+        const float *restrict wrk1_row = wrk1_data + block_base;
+        float *restrict wrk2_row = wrk2_data + block_base;
+        /* Four partial sums keep the reduction chain shallow inside the hot loop. */
+        float gosa0 = 0.0f;
+        float gosa1 = 0.0f;
+        float gosa2 = 0.0f;
+        float gosa3 = 0.0f;
 
-        for (k = 1; k < kmax; k++, idx++) {
-          const float p_center = p_data[idx];
-          const float p_ip1_j_k = p_data[idx + row_stride];
-          const float p_i_jp1_k = p_data[idx + col_stride];
-          const float p_i_j_kp1 = p_data[idx + 1];
-          const float p_ip1_jp1_k = p_data[idx + row_stride + col_stride];
-          const float p_ip1_jm1_k = p_data[idx + row_stride - col_stride];
-          const float p_im1_jp1_k = p_data[idx - row_stride + col_stride];
-          const float p_im1_jm1_k = p_data[idx - row_stride - col_stride];
-          const float p_i_jp1_kp1 = p_data[idx + col_stride + 1];
-          const float p_i_jm1_kp1 = p_data[idx - col_stride + 1];
-          const float p_i_jp1_km1 = p_data[idx + col_stride - 1];
-          const float p_i_jm1_km1 = p_data[idx - col_stride - 1];
-          const float p_ip1_j_kp1 = p_data[idx + row_stride + 1];
-          const float p_im1_j_kp1 = p_data[idx - row_stride + 1];
-          const float p_ip1_j_km1 = p_data[idx + row_stride - 1];
-          const float p_im1_j_km1 = p_data[idx - row_stride - 1];
-          const float a0 = a_data[idx];
-          const float a1 = a_data[plane_stride + idx];
-          const float a2 = a_data[(plane_stride * 2) + idx];
-          const float a3 = a_data[(plane_stride * 3) + idx];
-          const float b0 = b_data[idx];
-          const float b1 = b_data[plane_stride + idx];
-          const float b2 = b_data[(plane_stride * 2) + idx];
-          const float c0 = c_data[idx];
-          const float c1 = c_data[plane_stride + idx];
-          const float c2 = c_data[(plane_stride * 2) + idx];
+#define HIMO_STENCIL(ACC, OFFSET) do { \
+          const int off = (int)(OFFSET); \
+          const float p_center = p_row[off]; \
+          const float p_ip1_j_k = p_ip1_j[off]; \
+          const float p_i_jp1_k = p_i_jp1[off]; \
+          const float p_i_j_kp1 = p_row[off + 1]; \
+          const float p_ip1_jp1_k = p_ip1_jp1[off]; \
+          const float p_ip1_jm1_k = p_ip1_jm1[off]; \
+          const float p_im1_jp1_k = p_im1_jp1[off]; \
+          const float p_im1_jm1_k = p_im1_jm1[off]; \
+          const float p_i_jp1_kp1 = p_i_jp1[off + 1]; \
+          const float p_i_jm1_kp1 = p_i_jm1[off + 1]; \
+          const float p_i_jp1_km1 = p_i_jp1[off - 1]; \
+          const float p_i_jm1_km1 = p_i_jm1[off - 1]; \
+          const float p_ip1_j_kp1 = p_ip1_j[off + 1]; \
+          const float p_im1_j_kp1 = p_im1_j[off + 1]; \
+          const float p_ip1_j_km1 = p_ip1_j[off - 1]; \
+          const float p_im1_j_km1 = p_im1_j[off - 1]; \
+          const float a0 = a0_row[off]; \
+          const float a1 = a1_row[off]; \
+          const float a2 = a2_row[off]; \
+          const float a3 = a3_row[off]; \
+          const float b0 = b0_row[off]; \
+          const float b1 = b1_row[off]; \
+          const float b2 = b2_row[off]; \
+          const float c0 = c0_row[off]; \
+          const float c1 = c1_row[off]; \
+          const float c2 = c2_row[off]; \
+          s0 = a0 * p_ip1_j_k \
+             + a1 * p_i_jp1_k \
+             + a2 * p_i_j_kp1 \
+             + b0 * (p_ip1_jp1_k - p_ip1_jm1_k - p_im1_jp1_k + p_im1_jm1_k) \
+             + b1 * (p_i_jp1_kp1 - p_i_jm1_kp1 - p_i_jp1_km1 + p_i_jm1_km1) \
+             + b2 * (p_ip1_j_kp1 - p_im1_j_kp1 - p_ip1_j_km1 + p_im1_j_km1) \
+             + c0 * p_im1_j[off] \
+             + c1 * p_i_jm1[off] \
+             + c2 * p_row[off - 1] \
+             + wrk1_row[off]; \
+          ss = (s0 * a3 - p_center) * bnd_row[off]; \
+          (ACC) += ss * ss; \
+          wrk2_row[off] = p_center + omega * ss; \
+        } while (0)
 
-          s0 = a0 * p_ip1_j_k
-             + a1 * p_i_jp1_k
-             + a2 * p_i_j_kp1
-             + b0 * (p_ip1_jp1_k - p_ip1_jm1_k - p_im1_jp1_k + p_im1_jm1_k)
-             + b1 * (p_i_jp1_kp1 - p_i_jm1_kp1 - p_i_jp1_km1 + p_i_jm1_km1)
-             + b2 * (p_ip1_j_kp1 - p_im1_j_kp1 - p_ip1_j_km1 + p_im1_j_km1)
-             + c0 * p_data[idx - row_stride]
-             + c1 * p_data[idx - col_stride]
-             + c2 * p_data[idx - 1]
-             + wrk1_data[idx];
-
-          ss = (s0 * a3 - p_center) * bnd_data[idx];
-
-          gosa += ss * ss;
-          wrk2_data[idx] = p_center + omega * ss;
+#if defined(__clang__)
+#pragma clang loop vectorize(enable) interleave(enable)
+#endif
+        for (; k + 3 < kmax; k += 4) {
+          HIMO_STENCIL(gosa0, 0);
+          HIMO_STENCIL(gosa1, 1);
+          HIMO_STENCIL(gosa2, 2);
+          HIMO_STENCIL(gosa3, 3);
+          p_row += 4;
+          p_im1_jm1 += 4;
+          p_im1_j += 4;
+          p_im1_jp1 += 4;
+          p_i_jm1 += 4;
+          p_i_j += 4;
+          p_i_jp1 += 4;
+          p_ip1_jm1 += 4;
+          p_ip1_j += 4;
+          p_ip1_jp1 += 4;
+          a0_row += 4;
+          a1_row += 4;
+          a2_row += 4;
+          a3_row += 4;
+          b0_row += 4;
+          b1_row += 4;
+          b2_row += 4;
+          c0_row += 4;
+          c1_row += 4;
+          c2_row += 4;
+          bnd_row += 4;
+          wrk1_row += 4;
+          wrk2_row += 4;
         }
+
+#if defined(__clang__)
+#pragma clang loop vectorize(enable) interleave(enable)
+#endif
+        for (; k < kmax; k++) {
+          HIMO_STENCIL(gosa0, 0);
+          p_row++;
+          p_im1_jm1++;
+          p_im1_j++;
+          p_im1_jp1++;
+          p_i_jm1++;
+          p_i_j++;
+          p_i_jp1++;
+          p_ip1_jm1++;
+          p_ip1_j++;
+          p_ip1_jp1++;
+          a0_row++;
+          a1_row++;
+          a2_row++;
+          a3_row++;
+          b0_row++;
+          b1_row++;
+          b2_row++;
+          c0_row++;
+          c1_row++;
+          c2_row++;
+          bnd_row++;
+          wrk1_row++;
+          wrk2_row++;
+        }
+
+#undef HIMO_STENCIL
+
+        gosa += gosa0 + gosa1 + gosa2 + gosa3;
       }
     }
 
