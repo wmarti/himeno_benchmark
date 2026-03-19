@@ -333,16 +333,18 @@ jacobi(int nn,
   int i, j, k, n;
   int imax, jmax, kmax;
   float gosa, s0, ss;
+  Matrix *current = p;
+  Matrix *next = wrk2;
   const size_t row_stride = (size_t)p->mcols * (size_t)p->mdeps;
   const size_t col_stride = (size_t)p->mdeps;
   const size_t plane_stride = row_stride * (size_t)p->mrows;
   const float *restrict a_data = a->m;
   const float *restrict b_data = b->m;
   const float *restrict c_data = c->m;
-  float *restrict p_data = p->m;
+  float *restrict current_data = current->m;
   const float *restrict bnd_data = bnd->m;
   const float *restrict wrk1_data = wrk1->m;
-  float *restrict wrk2_data = wrk2->m;
+  float *restrict next_data = next->m;
 
   imax = p->mrows - 1;
   jmax = p->mcols - 1;
@@ -358,22 +360,22 @@ jacobi(int nn,
         size_t idx = i_base + (size_t)j * col_stride + 1;
 
         for (k = 1; k < kmax; k++, idx++) {
-          const float p_center = p_data[idx];
-          const float p_ip1_j_k = p_data[idx + row_stride];
-          const float p_i_jp1_k = p_data[idx + col_stride];
-          const float p_i_j_kp1 = p_data[idx + 1];
-          const float p_ip1_jp1_k = p_data[idx + row_stride + col_stride];
-          const float p_ip1_jm1_k = p_data[idx + row_stride - col_stride];
-          const float p_im1_jp1_k = p_data[idx - row_stride + col_stride];
-          const float p_im1_jm1_k = p_data[idx - row_stride - col_stride];
-          const float p_i_jp1_kp1 = p_data[idx + col_stride + 1];
-          const float p_i_jm1_kp1 = p_data[idx - col_stride + 1];
-          const float p_i_jp1_km1 = p_data[idx + col_stride - 1];
-          const float p_i_jm1_km1 = p_data[idx - col_stride - 1];
-          const float p_ip1_j_kp1 = p_data[idx + row_stride + 1];
-          const float p_im1_j_kp1 = p_data[idx - row_stride + 1];
-          const float p_ip1_j_km1 = p_data[idx + row_stride - 1];
-          const float p_im1_j_km1 = p_data[idx - row_stride - 1];
+          const float p_center = current_data[idx];
+          const float p_ip1_j_k = current_data[idx + row_stride];
+          const float p_i_jp1_k = current_data[idx + col_stride];
+          const float p_i_j_kp1 = current_data[idx + 1];
+          const float p_ip1_jp1_k = current_data[idx + row_stride + col_stride];
+          const float p_ip1_jm1_k = current_data[idx + row_stride - col_stride];
+          const float p_im1_jp1_k = current_data[idx - row_stride + col_stride];
+          const float p_im1_jm1_k = current_data[idx - row_stride - col_stride];
+          const float p_i_jp1_kp1 = current_data[idx + col_stride + 1];
+          const float p_i_jm1_kp1 = current_data[idx - col_stride + 1];
+          const float p_i_jp1_km1 = current_data[idx + col_stride - 1];
+          const float p_i_jm1_km1 = current_data[idx - col_stride - 1];
+          const float p_ip1_j_kp1 = current_data[idx + row_stride + 1];
+          const float p_im1_j_kp1 = current_data[idx - row_stride + 1];
+          const float p_ip1_j_km1 = current_data[idx + row_stride - 1];
+          const float p_im1_j_km1 = current_data[idx - row_stride - 1];
           const float a0 = a_data[idx];
           const float a1 = a_data[plane_stride + idx];
           const float a2 = a_data[(plane_stride * 2) + idx];
@@ -391,20 +393,30 @@ jacobi(int nn,
              + b0 * (p_ip1_jp1_k - p_ip1_jm1_k - p_im1_jp1_k + p_im1_jm1_k)
              + b1 * (p_i_jp1_kp1 - p_i_jm1_kp1 - p_i_jp1_km1 + p_i_jm1_km1)
              + b2 * (p_ip1_j_kp1 - p_im1_j_kp1 - p_ip1_j_km1 + p_im1_j_km1)
-             + c0 * p_data[idx - row_stride]
-             + c1 * p_data[idx - col_stride]
-             + c2 * p_data[idx - 1]
+             + c0 * current_data[idx - row_stride]
+             + c1 * current_data[idx - col_stride]
+             + c2 * current_data[idx - 1]
              + wrk1_data[idx];
 
           ss = (s0 * a3 - p_center) * bnd_data[idx];
 
           gosa += ss * ss;
-          wrk2_data[idx] = p_center + omega * ss;
+          next_data[idx] = p_center + omega * ss;
         }
       }
     }
 
-    copy_interior(p, wrk2);
+    {
+      Matrix *tmp = current;
+      current = next;
+      next = tmp;
+      current_data = current->m;
+      next_data = next->m;
+    }
+  }
+
+  if (current != p) {
+    copy_interior(p, current);
   }
 
   return gosa;
