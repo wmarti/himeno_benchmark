@@ -95,7 +95,8 @@ himeno_layout_init(HimenoLayout *layout, const HimenoDims *dims)
     cell_count,
     cell_count * 4u,
     cell_count * 3u,
-    cell_count * 3u
+    cell_count * 3u,
+    cell_count * HIMENO_COEFF_PACK_FLOATS_PER_CELL
   };
   size_t i;
 
@@ -197,6 +198,7 @@ himeno_problem_fill(HimenoProblem *problem)
   float *a = problem->buffers[HIMENO_BUFFER_A];
   float *b = problem->buffers[HIMENO_BUFFER_B];
   float *c = problem->buffers[HIMENO_BUFFER_C];
+  float *coeff_pack = problem->buffers[HIMENO_BUFFER_COEFF_PACK];
   size_t i, j, k;
   size_t cell_count = himeno_grid_points(dims);
 
@@ -231,6 +233,16 @@ himeno_problem_fill(HimenoProblem *problem)
     c[i] = 1.0f;
     c[cell_count + i] = 1.0f;
     c[cell_count * 2u + i] = 1.0f;
+    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 0u] = a[i];
+    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 1u] = a[cell_count + i];
+    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 2u] = a[cell_count * 2u + i];
+    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 3u] = a[cell_count * 3u + i];
+    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 4u] = b[i];
+    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 5u] = b[cell_count + i];
+    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 6u] = b[cell_count * 2u + i];
+    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 7u] = c[i];
+    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 8u] = c[cell_count + i];
+    coeff_pack[i * HIMENO_COEFF_PACK_FLOATS_PER_CELL + 9u] = c[cell_count * 2u + i];
   }
 }
 
@@ -316,6 +328,8 @@ buffer_role_name(HimenoBufferRole role)
     return "b";
   case HIMENO_BUFFER_C:
     return "c";
+  case HIMENO_BUFFER_COEFF_PACK:
+    return "coeff_pack";
   case HIMENO_BUFFER_COUNT:
     break;
   }

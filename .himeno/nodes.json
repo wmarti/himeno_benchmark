@@ -283,7 +283,7 @@
       "path": "1.1.2",
       "branch": "opt/metal-layout/node/1-1-2",
       "worktree": "../himeno_benchmark-worktrees/ml-1-1-2",
-      "status": "active",
+      "status": "candidate",
       "focus": "Drive the live Metal kernel from a packed per-cell coefficient view",
       "hypothesis": "Pack the a/b/c coefficient planes into a GPU-oriented per-cell view and teach the working Metal path to consume it directly, reducing plane-stride address arithmetic in the kernel.",
       "doc": "nodes/ml-1-1-2.md",
