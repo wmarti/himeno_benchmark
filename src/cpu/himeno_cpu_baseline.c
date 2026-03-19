@@ -332,7 +332,7 @@ jacobi(int nn,
 {
   int i, j, k, n;
   int imax, jmax, kmax;
-  float gosa, s0, ss;
+  float gosa, gosa0, gosa1, gosa2, gosa3, s0, ss;
   const size_t row_stride = (size_t)p->mcols * (size_t)p->mdeps;
   const size_t col_stride = (size_t)p->mdeps;
   const size_t plane_stride = row_stride * (size_t)p->mrows;
@@ -356,7 +356,10 @@ jacobi(int nn,
   kmax = p->mdeps - 1;
 
   for (n = 0; n < nn; n++) {
-    gosa = 0.0f;
+    gosa0 = 0.0f;
+    gosa1 = 0.0f;
+    gosa2 = 0.0f;
+    gosa3 = 0.0f;
 
     for (i = 1; i < imax; i++) {
       const size_t i_base = (size_t)i * row_stride;
@@ -416,6 +419,7 @@ jacobi(int nn,
         float p_ip1_jp1_km1 = p_ip1_jp1[0];
         float p_ip1_jp1_k = p_ip1_jp1[1];
         float p_ip1_jp1_kp1 = p_ip1_jp1[2];
+        int reduction_lane = 0;
 
         for (k = 1; k < kmax; k++, idx++) {
           const float p_center = p_i_j_k;
@@ -443,7 +447,18 @@ jacobi(int nn,
 
           ss = (s0 * a3 - p_center) * bnd_row[0];
 
-          gosa += ss * ss;
+          const float gosa_term = ss * ss;
+
+          if (reduction_lane == 0) {
+            gosa0 += gosa_term;
+          } else if (reduction_lane == 1) {
+            gosa1 += gosa_term;
+          } else if (reduction_lane == 2) {
+            gosa2 += gosa_term;
+          } else {
+            gosa3 += gosa_term;
+          }
+          reduction_lane = (reduction_lane + 1) & 3;
           wrk2_row[0] = p_center + omega * ss;
 
           SHIFT_NEIGHBOR_ROW(p_im1_jm1_km1, p_im1_jm1_k, p_im1_jm1_kp1, p_im1_jm1);
@@ -473,6 +488,7 @@ jacobi(int nn,
       }
     }
 
+    gosa = gosa0 + gosa1 + gosa2 + gosa3;
     copy_interior(p, wrk2);
   }
 
