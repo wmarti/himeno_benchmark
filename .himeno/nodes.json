@@ -64,6 +64,22 @@
       "hypothesis": "Explore the metal-layout strategy family.",
       "doc": "nodes/ml.md",
       "created_at": "2026-03-19T06:42:25.610224+00:00"
+    },
+    {
+      "id": "cn",
+      "title": "CPU NEON",
+      "parent": "baseline",
+      "kind": "family",
+      "family_slug": "cpu-neon",
+      "family_code": "cn",
+      "path": null,
+      "branch": "opt/cpu-neon/root",
+      "worktree": "../himeno_benchmark-worktrees/cn",
+      "status": "planned",
+      "focus": "SIMD-oriented CPU experiments for comparison against Metal",
+      "hypothesis": "Explore the cpu-neon strategy family.",
+      "doc": "nodes/cn.md",
+      "created_at": "2026-03-19T06:42:29.424008+00:00"
     }
   ]
 }
