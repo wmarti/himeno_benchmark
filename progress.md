@@ -1,6 +1,6 @@
 # Progress Dashboard
 
-_Generated at 2026-03-19T06:43:19.513981+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
+_Generated at 2026-03-19T06:43:34.985047+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
 
 ## Objective
 
@@ -30,7 +30,7 @@ Port and optimize the Himeno benchmark on Apple Silicon while preserving a repro
 
 ## Recent Accepted Results
 
-- No accepted results have been recorded yet.
+- `2026-03-19T06:43:27.564129+00:00` `baseline` `8382.948111` MFLOPS (`profile=smoke`, `size=XS`, `dirty=False`)
 
 ## Next Recommended Actions
 
