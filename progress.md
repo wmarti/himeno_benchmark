@@ -1,6 +1,6 @@
 # Progress Dashboard
 
-_Generated at 2026-03-19T07:51:33.832622+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
+_Generated at 2026-03-19T07:59:59.889376+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
 
 ## Objective
 
@@ -17,7 +17,7 @@ Port and optimize the Himeno benchmark on Apple Silicon while preserving a repro
 
 - `cn` / `cpu-neon`: `active`. best accepted `cn-1-2-4` at `10516.887479` MFLOPS (`backend=cpu`, `profile=iterate`, `size=XS`). Focus: SIMD-oriented CPU experiments for comparison against Metal
 - `ml` / `metal-layout`: `active`. best accepted `ml-1-1-2-1` at `13336.255859` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`). Focus: Data-layout experiments for the Metal implementation
-- `mp` / `metal-port`: `active`. best accepted `mp-1-1-1-2` at `17059.886719` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`). Focus: Correctness-first Apple GPU port of the Jacobi kernel
+- `mp` / `metal-port`: `active`. best accepted `mp-1-1-1-2-2` at `32827.566406` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`). Focus: Correctness-first Apple GPU port of the Jacobi kernel
 
 ## Active Nodes
 
@@ -34,15 +34,13 @@ Port and optimize the Himeno benchmark on Apple Silicon while preserving a repro
 - `cn-1-2-3`: `candidate`. Parent `cn-1-2`. Hypothesis: Replace compiler-guided loop reshaping with an explicit NEON implementation of the hot k-loop so the CPU path has a real SIMD trial rather than scalar scheduling tweaks.. Latest accepted: `10397.534096` MFLOPS (`backend=cpu`, `profile=iterate`, `size=XS`)
 - `ml-1-1-2`: `candidate`. Parent `ml-1-1`. Hypothesis: Pack the a/b/c coefficient planes into a GPU-oriented per-cell view and teach the working Metal path to consume it directly, reducing plane-stride address arithmetic in the kernel.. Latest accepted: `12742.495117` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`)
 - `mp-1-1-1`: `candidate`. Parent `mp-1-1`. Hypothesis: Seed both ping-pong buffers with valid boundary cells once, keep the kernel interior-only, and eliminate the CPU-side boundary copy that mp-1-1 still performs after every dispatch.. Latest accepted: `13167.008789` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`)
-- `cn-1-2-4-1`: `active`. Parent `cn-1-2-4`. Hypothesis: Add multiple partial gosa accumulators on top of the carry-forward inner loop in cn-1-2-4 while keeping the loop structure simple enough to preserve correctness and avoid the cn-1-2-2 bug.. No accepted results yet.
-- `cn-1-2-4-2`: `active`. Parent `cn-1-2-4`. Hypothesis: Retry explicit NEON on top of the proven carry-forward stencil structure from cn-1-2-4, using the cleaner data flow to make SIMDization pay off.. No accepted results yet.
-- `ml-1-1-2-1-1`: `active`. Parent `ml-1-1-2-1`. Hypothesis: Drop redundant GPU-side legacy a/b/c coefficient storage and bind only the immutable packed coefficient buffer in the Metal path, reducing coefficient bytes and cache pressure.. No accepted results yet.
-- `ml-1-1-2-1-2`: `active`. Parent `ml-1-1-2-1`. Hypothesis: Treat bnd and wrk1 as immutable alongside coeff_pack so the GPU updates only p and wrk2 during the timed loop, minimizing mutable traffic.. No accepted results yet.
-- `mp-1-1-1-2-1`: `active`. Parent `mp-1-1-1-2`. Hypothesis: Test larger or adaptive iterations-per-command-buffer on top of mp-1-1-1-2 to see whether Apple GPU submission overhead still dominates beyond the current batch size of eight.. No accepted results yet.
-- `mp-1-1-1-2-2`: `active`. Parent `mp-1-1-1-2`. Hypothesis: Combine the batched-dispatch win with a threadgroup-memory tiled kernel so the command-buffer savings and on-chip reuse can compound instead of fighting one another.. No accepted results yet.
+- `mp-1-1-1-2`: `candidate`. Parent `mp-1-1-1`. Hypothesis: Now that mp-1-1-1 no longer needs CPU boundary sync, encode multiple ping-pong iterations per command buffer to reduce driver and submission overhead.. Latest accepted: `17059.886719` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`)
+- `mp-1-1-1-2-1`: `candidate`. Parent `mp-1-1-1-2`. Hypothesis: Test larger or adaptive iterations-per-command-buffer on top of mp-1-1-1-2 to see whether Apple GPU submission overhead still dominates beyond the current batch size of eight.. Latest accepted: `30252.912109` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`)
 
 ## Recent Accepted Results
 
+- `2026-03-19T07:55:11.353683+00:00` `mp-1-1-1-2-2` `32827.566406` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`, `dirty=False`)
+- `2026-03-19T07:53:27.233207+00:00` `mp-1-1-1-2-1` `30252.912109` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`, `dirty=False`)
 - `2026-03-19T07:48:28.593058+00:00` `cn-1-2-3` `10397.534096` MFLOPS (`backend=cpu`, `profile=iterate`, `size=XS`, `dirty=False`)
 - `2026-03-19T07:48:28.014148+00:00` `cn-1-2-4` `10516.887479` MFLOPS (`backend=cpu`, `profile=iterate`, `size=XS`, `dirty=False`)
 - `2026-03-19T07:48:27.261161+00:00` `ml-1-1-2-1` `13336.255859` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`, `dirty=False`)
@@ -51,8 +49,6 @@ Port and optimize the Himeno benchmark on Apple Silicon while preserving a repro
 - `2026-03-19T07:20:15.150963+00:00` `ml-1-1-2` `12742.495117` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`, `dirty=False`)
 - `2026-03-19T07:09:48.312978+00:00` `ml-1-1` `11701.717773` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`, `dirty=False`)
 - `2026-03-19T07:09:42.929003+00:00` `mp-1-1` `12143.009766` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`, `dirty=False`)
-- `2026-03-19T07:09:35.223787+00:00` `mp-1` `11748.138672` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`, `dirty=False`)
-- `2026-03-19T07:09:29.047588+00:00` `cn-1-2` `9548.697317` MFLOPS (`backend=cpu`, `profile=iterate`, `size=XS`, `dirty=False`)
 
 ## Next Recommended Actions
 
