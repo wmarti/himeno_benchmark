@@ -65,7 +65,8 @@ static void print_usage(const char *argv0);
 static bool setup_metal(MetalContext *ctx, const char *library_path);
 static void destroy_metal(MetalContext *ctx);
 static id<MTLBuffer> make_buffer(id<MTLDevice> device, size_t bytes, const void *initial);
-static MTLSize choose_threadgroup_size(id<MTLComputePipelineState> pipeline);
+static MTLSize tiled_threadgroup_size(void);
+static MTLSize tiled_threadgroup_count(const Params *params);
 static RunStats run_gpu_iterations(const MetalContext *ctx,
                                    id<MTLBuffer> a_buf,
                                    id<MTLBuffer> b_buf,
@@ -512,9 +513,9 @@ setup_metal(MetalContext *ctx, const char *library_path)
     return false;
   }
 
-  id<MTLFunction> function = [ctx->library newFunctionWithName:@"himeno_jacobi"];
+  id<MTLFunction> function = [ctx->library newFunctionWithName:@"himeno_jacobi_tiled"];
   if (function == nil) {
-    fprintf(stderr, "Failed to find Metal kernel himeno_jacobi.\n");
+    fprintf(stderr, "Failed to find Metal kernel himeno_jacobi_tiled.\n");
     return false;
   }
 
@@ -563,16 +564,24 @@ require_buffer(const char *name, id<MTLBuffer> buffer)
 }
 
 static MTLSize
-choose_threadgroup_size(id<MTLComputePipelineState> pipeline)
+tiled_threadgroup_size(void)
 {
-  NSUInteger max_threads = pipeline.maxTotalThreadsPerThreadgroup;
-  if (max_threads >= 64) {
-    return MTLSizeMake(8, 8, 1);
-  }
-  if (max_threads >= 32) {
-    return MTLSizeMake(8, 4, 1);
-  }
-  return MTLSizeMake(4, 4, 1);
+  return MTLSizeMake(4, 4, 4);
+}
+
+static MTLSize
+tiled_threadgroup_count(const Params *params)
+{
+  const uint32_t tile_i = 4u;
+  const uint32_t tile_j = 4u;
+  const uint32_t tile_k = 4u;
+  const uint32_t interior_i = params->imax - 1u;
+  const uint32_t interior_j = params->jmax - 1u;
+  const uint32_t interior_k = params->kmax - 1u;
+
+  return MTLSizeMake((interior_i + tile_i - 1u) / tile_i,
+                     (interior_j + tile_j - 1u) / tile_j,
+                     (interior_k + tile_k - 1u) / tile_k);
 }
 
 static RunStats
@@ -589,8 +598,8 @@ run_gpu_iterations(const MetalContext *ctx,
                    id<MTLBuffer> *final_state_out)
 {
   RunStats stats = {0.0, 0.0f};
-  MTLSize grid = MTLSizeMake(params.imax - 1, params.jmax - 1, params.kmax - 1);
-  MTLSize tg = choose_threadgroup_size(ctx->pipeline);
+  MTLSize grid = tiled_threadgroup_count(&params);
+  MTLSize tg = tiled_threadgroup_size();
   id<MTLBuffer> src_buf = p_buf;
   id<MTLBuffer> dst_buf = wrk2_buf;
 
@@ -609,7 +618,7 @@ run_gpu_iterations(const MetalContext *ctx,
     for (int i = 0; i < batch_iterations; i++) {
       [enc setBuffer:src_buf offset:0 atIndex:3];
       [enc setBuffer:dst_buf offset:0 atIndex:6];
-      [enc dispatchThreads:grid threadsPerThreadgroup:tg];
+      [enc dispatchThreadgroups:grid threadsPerThreadgroup:tg];
 
       id<MTLBuffer> tmp = src_buf;
       src_buf = dst_buf;
