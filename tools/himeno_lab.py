@@ -356,6 +356,12 @@ def node_doc_path(node: dict[str, Any]) -> Path:
     return NODES_DIR / f"{node['id']}.md"
 
 
+def default_benchmark_command(node: dict[str, Any]) -> tuple[str, str]:
+    if node["family_slug"] in ("metal-layout", "metal-port"):
+        return ("metal", "build/himeno_metal")
+    return ("baseline", "build/himeno_cpu_baseline")
+
+
 def render_family_doc(node: dict[str, Any]) -> str:
     return f"""# Family: {node['title']}
 
@@ -806,10 +812,13 @@ def command_bench_run(args: argparse.Namespace) -> int:
     data = load_nodes(root)
     node = find_node(data, args.node)
     cwd = resolve_node_worktree(root, node)
+    default_target, default_binary = default_benchmark_command(node)
+    build_target = args.build_target or default_target
+    binary = args.binary or default_binary
 
-    run_cmd(["make", args.build_target], cwd=cwd)
+    run_cmd(["make", build_target], cwd=cwd)
 
-    binary_path = (cwd / args.binary).resolve()
+    binary_path = (cwd / binary).resolve()
     env = os.environ.copy()
     env["HIMENO_TARGET_SECONDS"] = str(args.target_seconds)
 
@@ -843,8 +852,8 @@ def command_bench_run(args: argparse.Namespace) -> int:
         "commit": git_commit(cwd),
         "dirty": git_dirty(cwd),
         "worktree": str(cwd),
-        "build_target": args.build_target,
-        "binary": args.binary,
+        "build_target": build_target,
+        "binary": binary,
         "backend": metrics["backend"],
         "size": result_fields.get("size", args.size),
         "target_seconds": result_fields.get("target_seconds", args.target_seconds),
@@ -1023,8 +1032,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     bench_run_parser.add_argument("--size", default="XS", help="Benchmark size: XS, S, M, L, or XL.")
     bench_run_parser.add_argument("--target-seconds", type=float, default=1.0, help="Target measurement duration.")
-    bench_run_parser.add_argument("--build-target", default="baseline", help="Make target to build.")
-    bench_run_parser.add_argument("--binary", default="build/himeno_cpu_baseline", help="Binary path relative to the node worktree.")
+    bench_run_parser.add_argument(
+        "--build-target",
+        default="",
+        help="Make target to build. Defaults to a node-aware target (`metal` for Metal families, `baseline` otherwise).",
+    )
+    bench_run_parser.add_argument(
+        "--binary",
+        default="",
+        help="Binary path relative to the node worktree. Defaults to a node-aware binary (`build/himeno_metal` for Metal families, `build/himeno_cpu_baseline` otherwise).",
+    )
     bench_run_parser.set_defaults(func=command_bench_run)
 
     history_add_parser = subparsers.add_parser("history-add", help="Append an accepted result JSON to results/history.tsv.")
