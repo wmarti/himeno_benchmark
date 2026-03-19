@@ -737,7 +737,7 @@ def command_node_create(args: argparse.Namespace) -> int:
     if any(node["id"] == node_id for node in data["nodes"]):
         raise SystemExit(f"Node already exists: {node_id}")
 
-    branch = args.branch or f"opt/{root_family['family_slug']}/node/{child_path.replace('.', '/')}"
+    branch = args.branch or f"opt/{root_family['family_slug']}/node/{child_path.replace('.', '-')}"
     worktree_path = (
         Path(args.worktree).expanduser().resolve()
         if args.worktree
@@ -996,7 +996,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["planned", "active", "candidate", "champion", "dead-end", "reference"],
         help="Initial node status.",
     )
-    node_create_parser.add_argument("--branch", default="", help="Branch name. Defaults to opt/<family>/node/<path>.")
+    node_create_parser.add_argument("--branch", default="", help="Branch name. Defaults to opt/<family>/node/<path-with-dashes>.")
     node_create_parser.add_argument("--worktree", default="", help="Worktree path. Defaults to ../<repo>-worktrees/<node-id>.")
     node_create_parser.add_argument("--allow-dirty", action="store_true", help="Allow branching from a dirty parent worktree.")
     node_create_parser.set_defaults(func=command_node_create)

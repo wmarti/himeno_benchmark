@@ -34,7 +34,7 @@ If the session started from `AGENTS.md`, continue in this order:
 - Family slug example: `metal-port`
 - Family code example: `mp`
 - Node id example: `mp-1-2`
-- Branch example: `opt/metal-port/node/1/2`
+- Branch example: `opt/metal-port/node/1-2`
 - Human title example: `Metal Port 1.2`
 
 ## Status Vocabulary
