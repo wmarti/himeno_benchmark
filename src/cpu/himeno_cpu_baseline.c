@@ -4,6 +4,13 @@
 #include <string.h>
 #include <sys/time.h>
 
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#define HIMENO_HAS_NEON 1
+#else
+#define HIMENO_HAS_NEON 0
+#endif
+
 #define MR(mt,n,r,c,d)  mt->m[(n) * mt->mrows * mt->mcols * mt->mdeps + (r) * mt->mcols * mt->mdeps + (c) * mt->mdeps + (d)]
 #define DEFAULT_TARGET_SECONDS 60.0
 
@@ -160,6 +167,16 @@ print_usage(const char *argv0)
   printf("  L  (256x256x512)\n");
   printf("  XL (512x512x1024)\n\n");
 }
+
+#if HIMENO_HAS_NEON
+static inline float
+horizontal_add_f32x4(float32x4_t value)
+{
+  float32x2_t sum = vadd_f32(vget_low_f32(value), vget_high_f32(value));
+  sum = vpadd_f32(sum, sum);
+  return vget_lane_f32(sum, 0);
+}
+#endif
 
 static double
 read_target_seconds(int argc, char *argv[])
@@ -344,13 +361,6 @@ jacobi(int nn,
   const float *restrict wrk1_data = wrk1->m;
   float *restrict wrk2_data = wrk2->m;
 
-#define SHIFT_NEIGHBOR_ROW(km1, kcur, kp1, base_ptr) do { \
-    (km1) = (kcur); \
-    (kcur) = (kp1); \
-    (base_ptr)++; \
-    (kp1) = (base_ptr)[2]; \
-  } while (0)
-
   imax = p->mrows - 1;
   jmax = p->mcols - 1;
   kmax = p->mdeps - 1;
@@ -388,6 +398,167 @@ jacobi(int nn,
         const float *restrict bnd_row = bnd_data + idx_base;
         const float *restrict wrk1_row = wrk1_data + idx_base;
         float *restrict wrk2_row = wrk2_data + idx_base;
+#if HIMENO_HAS_NEON
+        const float *restrict p_im1_jm1_k = p_im1_jm1 + 1;
+        const float *restrict p_im1_j_k = p_im1_j + 1;
+        const float *restrict p_im1_jp1_k = p_im1_jp1 + 1;
+        const float *restrict p_i_jm1_k = p_i_jm1 + 1;
+        const float *restrict p_i_j_k = p_i_j + 1;
+        const float *restrict p_i_jp1_k = p_i_jp1 + 1;
+        const float *restrict p_ip1_jm1_k = p_ip1_jm1 + 1;
+        const float *restrict p_ip1_j_k = p_ip1_j + 1;
+        const float *restrict p_ip1_jp1_k = p_ip1_jp1 + 1;
+        const float *restrict a0_k = a0_row;
+        const float *restrict a1_k = a1_row;
+        const float *restrict a2_k = a2_row;
+        const float *restrict a3_k = a3_row;
+        const float *restrict b0_k = b0_row;
+        const float *restrict b1_k = b1_row;
+        const float *restrict b2_k = b2_row;
+        const float *restrict c0_k = c0_row;
+        const float *restrict c1_k = c1_row;
+        const float *restrict c2_k = c2_row;
+        const float *restrict bnd_k = bnd_row;
+        const float *restrict wrk1_k = wrk1_row;
+        float *restrict wrk2_k = wrk2_row;
+        float32x4_t gosa_vec = vdupq_n_f32(0.0f);
+
+        for (k = 1; k <= kmax - 4; k += 4) {
+          const float32x4_t p_im1_jm1_curr_v = vld1q_f32(p_im1_jm1_k);
+          const float32x4_t p_im1_j_prev_v = vld1q_f32(p_im1_j_k - 1);
+          const float32x4_t p_im1_j_curr_v = vld1q_f32(p_im1_j_k);
+          const float32x4_t p_im1_j_next_v = vld1q_f32(p_im1_j_k + 1);
+          const float32x4_t p_im1_jp1_curr_v = vld1q_f32(p_im1_jp1_k);
+          const float32x4_t p_i_jm1_curr_v = vld1q_f32(p_i_jm1_k);
+          const float32x4_t p_i_jm1_prev_v = vld1q_f32(p_i_jm1_k - 1);
+          const float32x4_t p_i_jm1_next_v = vld1q_f32(p_i_jm1_k + 1);
+          const float32x4_t p_center_prev_v = vld1q_f32(p_i_j_k - 1);
+          const float32x4_t p_center_curr_v = vld1q_f32(p_i_j_k);
+          const float32x4_t p_center_next_v = vld1q_f32(p_i_j_k + 1);
+          const float32x4_t p_i_jp1_curr_v = vld1q_f32(p_i_jp1_k);
+          const float32x4_t p_i_jp1_prev_v = vld1q_f32(p_i_jp1_k - 1);
+          const float32x4_t p_i_jp1_next_v = vld1q_f32(p_i_jp1_k + 1);
+          const float32x4_t p_ip1_jm1_curr_v = vld1q_f32(p_ip1_jm1_k);
+          const float32x4_t p_ip1_j_prev_v = vld1q_f32(p_ip1_j_k - 1);
+          const float32x4_t p_ip1_j_curr_v = vld1q_f32(p_ip1_j_k);
+          const float32x4_t p_ip1_j_next_v = vld1q_f32(p_ip1_j_k + 1);
+          const float32x4_t p_ip1_jp1_curr_v = vld1q_f32(p_ip1_jp1_k);
+          const float32x4_t a0_v = vld1q_f32(a0_k);
+          const float32x4_t a1_v = vld1q_f32(a1_k);
+          const float32x4_t a2_v = vld1q_f32(a2_k);
+          const float32x4_t a3_v = vld1q_f32(a3_k);
+          const float32x4_t b0_v = vld1q_f32(b0_k);
+          const float32x4_t b1_v = vld1q_f32(b1_k);
+          const float32x4_t b2_v = vld1q_f32(b2_k);
+          const float32x4_t c0_v = vld1q_f32(c0_k);
+          const float32x4_t c1_v = vld1q_f32(c1_k);
+          const float32x4_t c2_v = vld1q_f32(c2_k);
+          const float32x4_t bnd_v = vld1q_f32(bnd_k);
+          const float32x4_t wrk1_v = vld1q_f32(wrk1_k);
+
+          float32x4_t s0_v = vmulq_f32(a0_v, p_ip1_j_curr_v);
+          s0_v = vmlaq_f32(s0_v, a1_v, p_i_jp1_curr_v);
+          s0_v = vmlaq_f32(s0_v, a2_v, p_center_next_v);
+          s0_v = vmlaq_f32(s0_v, b0_v,
+                           vsubq_f32(vsubq_f32(p_ip1_jp1_curr_v, p_ip1_jm1_curr_v),
+                                     vsubq_f32(p_im1_jp1_curr_v, p_im1_jm1_curr_v)));
+          s0_v = vmlaq_f32(s0_v, b1_v,
+                           vsubq_f32(vsubq_f32(p_i_jp1_next_v, p_i_jm1_next_v),
+                                     vsubq_f32(p_i_jp1_prev_v, p_i_jm1_prev_v)));
+          s0_v = vmlaq_f32(s0_v, b2_v,
+                           vsubq_f32(vsubq_f32(p_ip1_j_next_v, p_im1_j_next_v),
+                                     vsubq_f32(p_ip1_j_prev_v, p_im1_j_prev_v)));
+          s0_v = vaddq_f32(s0_v, vmulq_f32(c0_v, p_im1_j_curr_v));
+          s0_v = vaddq_f32(s0_v, vmulq_f32(c1_v, p_i_jm1_curr_v));
+          s0_v = vaddq_f32(s0_v, vmulq_f32(c2_v, p_center_prev_v));
+          s0_v = vaddq_f32(s0_v, wrk1_v);
+
+          {
+            const float32x4_t ss_v =
+              vmulq_f32(vsubq_f32(vmulq_f32(s0_v, a3_v), p_center_curr_v), bnd_v);
+            gosa_vec = vaddq_f32(gosa_vec, vmulq_f32(ss_v, ss_v));
+            vst1q_f32(wrk2_k, vaddq_f32(p_center_curr_v, vmulq_n_f32(ss_v, omega)));
+          }
+
+          p_im1_jm1_k += 4;
+          p_im1_j_k += 4;
+          p_im1_jp1_k += 4;
+          p_i_jm1_k += 4;
+          p_i_j_k += 4;
+          p_i_jp1_k += 4;
+          p_ip1_jm1_k += 4;
+          p_ip1_j_k += 4;
+          p_ip1_jp1_k += 4;
+          a0_k += 4;
+          a1_k += 4;
+          a2_k += 4;
+          a3_k += 4;
+          b0_k += 4;
+          b1_k += 4;
+          b2_k += 4;
+          c0_k += 4;
+          c1_k += 4;
+          c2_k += 4;
+          bnd_k += 4;
+          wrk1_k += 4;
+          wrk2_k += 4;
+        }
+
+        for (; k < kmax; k++) {
+          const float p_center = p_i_j_k[0];
+          const float a0 = a0_k[0];
+          const float a1 = a1_k[0];
+          const float a2 = a2_k[0];
+          const float a3 = a3_k[0];
+          const float b0 = b0_k[0];
+          const float b1 = b1_k[0];
+          const float b2 = b2_k[0];
+          const float c0 = c0_k[0];
+          const float c1 = c1_k[0];
+          const float c2 = c2_k[0];
+
+          s0 = a0 * p_ip1_j_k[0]
+             + a1 * p_i_jp1_k[0]
+             + a2 * p_i_j_k[1]
+             + b0 * (p_ip1_jp1_k[0] - p_ip1_jm1_k[0] - p_im1_jp1_k[0] + p_im1_jm1_k[0])
+             + b1 * (p_i_jp1_k[1] - p_i_jm1_k[1] - p_i_jp1_k[-1] + p_i_jm1_k[-1])
+             + b2 * (p_ip1_j_k[1] - p_im1_j_k[1] - p_ip1_j_k[-1] + p_im1_j_k[-1])
+          + c0 * p_im1_j_k[0]
+          + c1 * p_i_jm1_k[0]
+          + c2 * p_i_j_k[-1]
+          + wrk1_k[0];
+
+          ss = (s0 * a3 - p_center) * bnd_k[0];
+
+          gosa += ss * ss;
+          wrk2_k[0] = p_center + omega * ss;
+
+          p_im1_jm1_k++;
+          p_im1_j_k++;
+          p_im1_jp1_k++;
+          p_i_jm1_k++;
+          p_i_j_k++;
+          p_i_jp1_k++;
+          p_ip1_jm1_k++;
+          p_ip1_j_k++;
+          p_ip1_jp1_k++;
+          a0_k++;
+          a1_k++;
+          a2_k++;
+          a3_k++;
+          b0_k++;
+          b1_k++;
+          b2_k++;
+          c0_k++;
+          c1_k++;
+          c2_k++;
+          bnd_k++;
+          wrk1_k++;
+          wrk2_k++;
+        }
+
+        gosa += horizontal_add_f32x4(gosa_vec);
+#else
         size_t idx = idx_base;
         float p_im1_jm1_km1 = p_im1_jm1[0];
         float p_im1_jm1_k = p_im1_jm1[1];
@@ -470,6 +641,7 @@ jacobi(int nn,
           wrk1_row++;
           wrk2_row++;
         }
+#endif
       }
     }
 
@@ -477,8 +649,6 @@ jacobi(int nn,
   }
 
   return gosa;
-
-#undef SHIFT_NEIGHBOR_ROW
 }
 
 static double
