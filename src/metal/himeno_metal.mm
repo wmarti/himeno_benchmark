@@ -78,7 +78,6 @@ static RunStats run_gpu_iterations(const MetalContext *ctx,
 static float max_abs_diff(const Matrix *lhs, const Matrix *rhs, int mrows, int mcols, int mdeps, int *out_i, int *out_j, int *out_k);
 static void reset_buffer_from_matrix(id<MTLBuffer> buffer, const Matrix *mat, size_t bytes);
 static void copy_buffer_to_matrix(Matrix *mat, id<MTLBuffer> buffer, size_t bytes);
-static void sync_boundary_cells(id<MTLBuffer> dst_buf, id<MTLBuffer> src_buf, const Params &params);
 
 static float omega = 0.8f;
 static const char *kMetallibPath = "build/himeno_kernels.metallib";
@@ -211,6 +210,7 @@ main(int argc, char *argv[])
     printf("Measure the performance in 3 times.\n\n");
 
     reset_buffer_from_matrix(p_buf, &p_init, bytes_p);
+    reset_buffer_from_matrix(wrk2_buf, &p_init, bytes_p);
     RunStats gpu_rehearsal = run_gpu_iterations(&ctx, a_buf, b_buf, c_buf, p_buf, bnd_buf, wrk1_buf, wrk2_buf, params, 3, NULL);
 
     printf("GPU rehearsal MFLOPS: %.6f time(s): %.6f\n\n",
@@ -226,6 +226,7 @@ main(int argc, char *argv[])
     printf("Target seconds: %.3f\n\n", target_seconds);
 
     reset_buffer_from_matrix(p_buf, &p_init, bytes_p);
+    reset_buffer_from_matrix(wrk2_buf, &p_init, bytes_p);
     RunStats gpu_actual = run_gpu_iterations(&ctx, a_buf, b_buf, c_buf, p_buf, bnd_buf, wrk1_buf, wrk2_buf, params, nn, &wrk2_buf);
     gpu_seconds = gpu_actual.seconds;
     gpu_mflops = gpu_actual.mflops;
@@ -609,7 +610,6 @@ run_gpu_iterations(const MetalContext *ctx,
     [cb commit];
     [cb waitUntilCompleted];
 
-    sync_boundary_cells(dst_buf, src_buf, params);
     id<MTLBuffer> tmp = src_buf;
     src_buf = dst_buf;
     dst_buf = tmp;
@@ -634,47 +634,6 @@ static void
 copy_buffer_to_matrix(Matrix *mat, id<MTLBuffer> buffer, size_t bytes)
 {
   memcpy(mat->m, buffer.contents, bytes);
-}
-
-static void
-sync_boundary_cells(id<MTLBuffer> dst_buf, id<MTLBuffer> src_buf, const Params &params)
-{
-  float *dst = (float *)dst_buf.contents;
-  const float *src = (const float *)src_buf.contents;
-  const size_t mcols = (size_t)params.mcols;
-  const size_t mdeps = (size_t)params.mdeps;
-  const size_t row_stride = mdeps;
-  const size_t plane_stride = mcols * mdeps;
-
-  auto copy_cell = [&](uint32_t i, uint32_t j, uint32_t k) {
-    dst[((size_t)i * plane_stride) + ((size_t)j * row_stride) + (size_t)k] =
-        src[((size_t)i * plane_stride) + ((size_t)j * row_stride) + (size_t)k];
-  };
-
-  const uint32_t last_i = params.mrows - 1;
-  const uint32_t last_j = params.mcols - 1;
-  const uint32_t last_k = params.mdeps - 1;
-
-  for (uint32_t j = 0; j < params.mcols; j++) {
-    for (uint32_t k = 0; k < params.mdeps; k++) {
-      copy_cell(0, j, k);
-      copy_cell(last_i, j, k);
-    }
-  }
-
-  for (uint32_t i = 1; i < last_i; i++) {
-    for (uint32_t k = 0; k < params.mdeps; k++) {
-      copy_cell(i, 0, k);
-      copy_cell(i, last_j, k);
-    }
-  }
-
-  for (uint32_t i = 1; i < last_i; i++) {
-    for (uint32_t j = 1; j < last_j; j++) {
-      copy_cell(i, j, 0);
-      copy_cell(i, j, last_k);
-    }
-  }
 }
 
 static float
