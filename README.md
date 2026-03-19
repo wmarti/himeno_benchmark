@@ -72,6 +72,18 @@ Run a short smoke benchmark:
 python3 tools/himeno_lab.py bench-run --node baseline --profile smoke --size XS --target-seconds 1
 ```
 
+Run the current Metal node through the same recorder:
+
+```sh
+python3 tools/himeno_lab.py bench-run \
+  --node mp-1 \
+  --profile smoke \
+  --size XS \
+  --target-seconds 1 \
+  --build-target metal \
+  --binary build/himeno_metal
+```
+
 Record an accepted result in the canonical history and refresh dashboards:
 
 ```sh
