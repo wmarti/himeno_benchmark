@@ -1,6 +1,6 @@
 # Himeno Benchmark Lab
 
-This repository is set up as an optimization lab for the RIKEN Himeno benchmark, with a CPU baseline, benchmark result tracking, and a simple node graph layered on top of `git` branches and worktrees.
+This repository is an optimization lab for the RIKEN Himeno benchmark on Apple Silicon. It is organized around a tree of benchmark hypotheses, where each node has a parent, a dedicated git branch, a dedicated worktree, benchmark results, and a short Markdown brief for agent context.
 
 ## Source of truth
 
@@ -10,18 +10,56 @@ This repository is set up as an optimization lab for the RIKEN Himeno benchmark,
 
 The upstream page states that the Himeno Benchmark is available under LGPL 2.0 or later. The imported vendor file is kept verbatim for reference.
 
+## Control plane
+
+These files define the operating model for humans and agents:
+
+- `program.md`: standing rules for how work is organized
+- `benchmark_spec.md`: invariant benchmark policy
+- `progress.md`: generated dashboard of current state
+- `results/history.tsv`: canonical accepted-result ledger
+- `results/champions.md`: generated summary of current subtree winners
+- `families/*.md`: strategy-family briefs
+- `nodes/*.md`: node briefs
+- `.himeno/nodes.json`: machine-readable tree registry
+
 ## Repository layout
 
 - `vendor/riken/`: upstream source and provenance notes
 - `src/cpu/`: buildable baseline and future CPU variants
 - `src/metal/`: future Apple GPU port
-- `.himeno/nodes.json`: optimization tree metadata
-- `results/runs/`: benchmark result JSON files
-- `tools/himeno_lab.py`: CLI for tree management and benchmark recording
+- `tools/himeno_lab.py`: CLI for tree management and result recording
+- `results/runs/`: raw local JSON run artifacts
+
+## Naming
+
+Use separate names for family, path, and stable id:
+
+- Family slug: `metal-port`
+- Family code: `mp`
+- Human path: `1.1.2`
+- Stable node id: `mp-1-1-2`
+- Branch: `opt/metal-port/1/1/2`
+
+This keeps the tree readable while avoiding awkward branch names like `metal-port-v1.1.2`.
+
+## Recommended tree shape
+
+```text
+baseline
+└── mp                # family root: Metal Port
+    └── mp-1
+        ├── mp-1-1
+        │   ├── mp-1-1-1
+        │   └── mp-1-1-2
+        └── mp-1-2
+```
+
+Every child should represent one concrete change from its parent.
 
 ## Quick start
 
-Build the baseline:
+Build the CPU baseline:
 
 ```sh
 make baseline
@@ -30,46 +68,69 @@ make baseline
 Run a short smoke benchmark:
 
 ```sh
-python3 tools/himeno_lab.py bench-run --node baseline --size XS --target-seconds 1
+python3 tools/himeno_lab.py bench-run --node baseline --profile smoke --size XS --target-seconds 1
 ```
 
-Print the optimization tree:
+Record an accepted result in the canonical history and refresh dashboards:
+
+```sh
+python3 tools/himeno_lab.py history-add \
+  results/runs/<result-file>.json \
+  --note "Initial accepted smoke baseline"
+```
+
+Print the current tree:
 
 ```sh
 python3 tools/himeno_lab.py tree
 ```
 
-Create a new optimization direction as a branch plus worktree:
+Create a new family root:
 
 ```sh
-python3 tools/himeno_lab.py node-create metal-port \
-  --parent baseline \
-  --title "Initial Metal port" \
-  --focus "Move the Jacobi kernel to Apple GPU"
+python3 tools/himeno_lab.py family-create metal-port mp \
+  --title "Metal Port" \
+  --focus "Correctness-first Apple GPU port of the Jacobi kernel"
 ```
 
-This creates:
+Create the first experiment under that family:
 
-- a git branch, by default `opt/<node-id>`
-- a dedicated git worktree, by default `../himeno_benchmark-worktrees/<node-id>`
-- a node entry in `.himeno/nodes.json`
+```sh
+python3 tools/himeno_lab.py node-create \
+  --parent mp \
+  --suffix 1 \
+  --hypothesis "First end-to-end Metal implementation"
+```
+
+Fork from an existing experiment:
+
+```sh
+python3 tools/himeno_lab.py node-create \
+  --parent mp-1 \
+  --suffix 2 \
+  --hypothesis "Alternative memory layout for p and wrk2"
+```
+
+Refresh generated dashboards:
+
+```sh
+python3 tools/himeno_lab.py refresh-progress
+```
 
 ## Workflow recommendation
 
-Use one optimization hypothesis per node. Examples:
+1. Create a family root for each strategy direction.
+2. Create descendants only for concrete, isolated hypotheses.
+3. Benchmark each node against its direct parent first.
+4. Record only accepted runs in `results/history.tsv`.
+5. Use `progress.md` and `results/champions.md` as summaries, not as raw logs.
+6. Promote winners within each family before comparing across families.
 
-- `metal-port`: first correct GPU version
-- `metal-tiled`: shared-memory or tile-based changes
-- `metal-soa-layout`: data layout experiments
-- `cpu-neon`: SIMD-oriented CPU path
+## Current baseline
 
-For each node:
+The initial CPU baseline is in `src/cpu/himeno_cpu_baseline.c`. It preserves the upstream kernel structure but adds:
 
-1. record the node purpose in `.himeno/nodes.json`
-2. make code changes in that node's worktree
-3. run `bench-run` and save result JSON
-4. compare against prior results with `compare`
-5. merge only measured improvements back into the parent direction
-
-That gives you a tree of experiments instead of a single linear history, and it maps well to parallel work by multiple agents because each agent can stay inside its own worktree.
+- configurable target duration
+- a parseable `RESULT ...` line for tooling
+- safe CLI-driven automation for iterative benchmarking
 
