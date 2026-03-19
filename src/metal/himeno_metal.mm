@@ -45,7 +45,8 @@ typedef struct {
   float mflops;
 } RunStats;
 
-static const int kCommandBufferBatchIterations = 128;
+static const int kDefaultCommandBufferBatchIterations = 128;
+static const int kRehearsalBatchIterations[] = {16, 32, 64, 128, 256};
 
 static int new_mat(Matrix *mat, int mnums, int mrows, int mcols, int mdeps);
 static void clear_mat(Matrix *mat);
@@ -67,6 +68,19 @@ static void destroy_metal(MetalContext *ctx);
 static id<MTLBuffer> make_buffer(id<MTLDevice> device, size_t bytes, const void *initial);
 static MTLSize tiled_threadgroup_size(void);
 static MTLSize tiled_threadgroup_count(const Params *params);
+static int choose_tiled_batch_iterations(const MetalContext *ctx,
+                                         id<MTLBuffer> a_buf,
+                                         id<MTLBuffer> b_buf,
+                                         id<MTLBuffer> c_buf,
+                                         id<MTLBuffer> p_buf,
+                                         id<MTLBuffer> bnd_buf,
+                                         id<MTLBuffer> wrk1_buf,
+                                         id<MTLBuffer> wrk2_buf,
+                                         const Matrix *p_init,
+                                         size_t bytes_p,
+                                         const Params &params,
+                                         int rehearsal_iterations,
+                                         RunStats *best_stats_out);
 static RunStats run_gpu_iterations(const MetalContext *ctx,
                                    id<MTLBuffer> a_buf,
                                    id<MTLBuffer> b_buf,
@@ -77,6 +91,7 @@ static RunStats run_gpu_iterations(const MetalContext *ctx,
                                    id<MTLBuffer> wrk2_buf,
                                    const Params &params,
                                    int nn,
+                                   int command_buffer_batch_iterations,
                                    id<MTLBuffer> *final_state_out);
 static float max_abs_diff(const Matrix *lhs, const Matrix *rhs, int mrows, int mcols, int mdeps, int *out_i, int *out_j, int *out_k);
 static void reset_buffer_from_matrix(id<MTLBuffer> buffer, const Matrix *mat, size_t bytes);
@@ -209,28 +224,45 @@ main(int argc, char *argv[])
       .omega = omega,
     };
 
+    const int rehearsal_iterations = 3;
+    RunStats gpu_rehearsal = {};
+    int tiled_batch_iterations;
+
     printf("Start rehearsal measurement process.\n");
-    printf("Measure the performance in 3 times.\n\n");
+    printf("Measure candidate tiled batch depths in %d iterations each.\n\n", rehearsal_iterations);
 
-    reset_buffer_from_matrix(p_buf, &p_init, bytes_p);
-    reset_buffer_from_matrix(wrk2_buf, &p_init, bytes_p);
-    RunStats gpu_rehearsal = run_gpu_iterations(&ctx, a_buf, b_buf, c_buf, p_buf, bnd_buf, wrk1_buf, wrk2_buf, params, 3, NULL);
+    tiled_batch_iterations = choose_tiled_batch_iterations(&ctx,
+                                                           a_buf, b_buf, c_buf,
+                                                           p_buf, bnd_buf, wrk1_buf, wrk2_buf,
+                                                           &p_init,
+                                                           bytes_p,
+                                                           params,
+                                                           rehearsal_iterations,
+                                                           &gpu_rehearsal);
 
+    printf("Selected tiled batch depth: %d\n", tiled_batch_iterations);
     printf("GPU rehearsal MFLOPS: %.6f time(s): %.6f\n\n",
            gpu_rehearsal.mflops, gpu_rehearsal.seconds);
 
-    nn = (int)(target_seconds / (gpu_rehearsal.seconds / 3.0));
+    nn = (int)(target_seconds / (gpu_rehearsal.seconds / (double)rehearsal_iterations));
     if (nn < 1) {
       nn = 1;
     }
 
     printf("Now, start the actual measurement process.\n");
     printf("The loop will be executed %d times.\n", nn);
+    printf("Tiled batch depth for actual run: %d\n", tiled_batch_iterations);
     printf("Target seconds: %.3f\n\n", target_seconds);
 
     reset_buffer_from_matrix(p_buf, &p_init, bytes_p);
     reset_buffer_from_matrix(wrk2_buf, &p_init, bytes_p);
-    RunStats gpu_actual = run_gpu_iterations(&ctx, a_buf, b_buf, c_buf, p_buf, bnd_buf, wrk1_buf, wrk2_buf, params, nn, &wrk2_buf);
+    RunStats gpu_actual = run_gpu_iterations(&ctx,
+                                             a_buf, b_buf, c_buf,
+                                             p_buf, bnd_buf, wrk1_buf, wrk2_buf,
+                                             params,
+                                             nn,
+                                             tiled_batch_iterations,
+                                             &wrk2_buf);
     gpu_seconds = gpu_actual.seconds;
     gpu_mflops = gpu_actual.mflops;
     copy_buffer_to_matrix(&p_gpu, wrk2_buf, bytes_p);
@@ -563,6 +595,54 @@ require_buffer(const char *name, id<MTLBuffer> buffer)
   exit(4);
 }
 
+static int
+choose_tiled_batch_iterations(const MetalContext *ctx,
+                              id<MTLBuffer> a_buf,
+                              id<MTLBuffer> b_buf,
+                              id<MTLBuffer> c_buf,
+                              id<MTLBuffer> p_buf,
+                              id<MTLBuffer> bnd_buf,
+                              id<MTLBuffer> wrk1_buf,
+                              id<MTLBuffer> wrk2_buf,
+                              const Matrix *p_init,
+                              size_t bytes_p,
+                              const Params &params,
+                              int rehearsal_iterations,
+                              RunStats *best_stats_out)
+{
+  RunStats best_stats = {0.0, 0.0f};
+  int best_batch_iterations = kDefaultCommandBufferBatchIterations;
+
+  for (size_t idx = 0; idx < sizeof(kRehearsalBatchIterations) / sizeof(kRehearsalBatchIterations[0]); idx++) {
+    const int candidate_batch_iterations = kRehearsalBatchIterations[idx];
+    RunStats candidate_stats;
+
+    reset_buffer_from_matrix(p_buf, p_init, bytes_p);
+    reset_buffer_from_matrix(wrk2_buf, p_init, bytes_p);
+    candidate_stats = run_gpu_iterations(ctx,
+                                         a_buf, b_buf, c_buf,
+                                         p_buf, bnd_buf, wrk1_buf, wrk2_buf,
+                                         params,
+                                         rehearsal_iterations,
+                                         candidate_batch_iterations,
+                                         NULL);
+
+    printf("  Candidate tiled batch depth %d: %.6f MFLOPS time(s): %.6f\n",
+           candidate_batch_iterations, candidate_stats.mflops, candidate_stats.seconds);
+
+    if (idx == 0 || candidate_stats.mflops > best_stats.mflops) {
+      best_stats = candidate_stats;
+      best_batch_iterations = candidate_batch_iterations;
+    }
+  }
+
+  if (best_stats_out != NULL) {
+    *best_stats_out = best_stats;
+  }
+
+  return best_batch_iterations;
+}
+
 static MTLSize
 tiled_threadgroup_size(void)
 {
@@ -595,6 +675,7 @@ run_gpu_iterations(const MetalContext *ctx,
                    id<MTLBuffer> wrk2_buf,
                    const Params &params,
                    int nn,
+                   int command_buffer_batch_iterations,
                    id<MTLBuffer> *final_state_out)
 {
   RunStats stats = {0.0, 0.0f};
@@ -602,10 +683,13 @@ run_gpu_iterations(const MetalContext *ctx,
   MTLSize tg = tiled_threadgroup_size();
   id<MTLBuffer> src_buf = p_buf;
   id<MTLBuffer> dst_buf = wrk2_buf;
+  const int effective_batch_iterations =
+      (command_buffer_batch_iterations > 0) ? command_buffer_batch_iterations
+                                            : kDefaultCommandBufferBatchIterations;
 
   double t0 = second();
   for (int remaining = nn; remaining > 0; ) {
-    const int batch_iterations = remaining < kCommandBufferBatchIterations ? remaining : kCommandBufferBatchIterations;
+    const int batch_iterations = remaining < effective_batch_iterations ? remaining : effective_batch_iterations;
     id<MTLCommandBuffer> cb = [ctx->queue commandBuffer];
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
     [enc setComputePipelineState:ctx->pipeline];
