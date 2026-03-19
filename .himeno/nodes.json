@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "baseline",
+      "title": "Baseline CPU import",
+      "parent": null,
+      "branch": "main",
+      "worktree": ".",
+      "focus": "Official Himeno C dynamic source with an automation-friendly harness",
+      "created_at": "2026-03-19T00:00:00Z"
+    }
+  ]
+}
+
