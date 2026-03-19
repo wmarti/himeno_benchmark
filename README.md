@@ -40,9 +40,10 @@ Use separate names for family, path, and stable id:
 - Family code: `mp`
 - Human path: `1.1.2`
 - Stable node id: `mp-1-1-2`
-- Branch: `opt/metal-port/1/1/2`
+- Branch: `opt/metal-port/node/1/1/2`
 
 This keeps the tree readable while avoiding awkward branch names like `metal-port-v1.1.2`.
+Family roots still use `opt/<family>/root`. Experiment descendants use `opt/<family>/node/<path>` so deeper trees do not collide with Git ref names.
 
 ## Recommended tree shape
 
