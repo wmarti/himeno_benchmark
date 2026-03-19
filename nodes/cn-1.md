@@ -9,12 +9,12 @@
 - Branch: `opt/cpu-neon/1`
 - Worktree: `../himeno_benchmark-worktrees/cn-1`
 - Status: `active`
-- Focus: TBD
+- Focus: Flat-index and restrict-based hot-loop cleanup for Apple Silicon clang
 - Hypothesis: First CPU-side SIMD and loop-structure improvement pass while preserving the baseline interface
 
 ## Goal
 
-State the concrete objective of this node.
+Reduce address-arithmetic overhead in the Jacobi kernel while preserving the benchmark interface and output.
 
 ## Benchmark Plan
 
@@ -30,9 +30,10 @@ State the concrete objective of this node.
 
 ## Notes
 
-- Observation 1:
+- First pass rewrote the hot Jacobi loop to use contiguous flat offsets plus `restrict`-qualified pointers.
+- On the `XS` smoke benchmark, the measured throughput increased from about `8382.95` MFLOPS on the clean baseline to `9427.37` MFLOPS on this worktree.
 - Observation 2:
 
 ## Next Step
 
-- Next action:
+- Next action: try a second pass only if a specific compiler or loop-shape improvement looks likely to beat this result.

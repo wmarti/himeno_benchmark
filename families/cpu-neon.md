@@ -4,7 +4,7 @@
 - Family code: `cn`
 - Root node id: `cn`
 - Root branch: `opt/cpu-neon/root`
-- Status: `planned`
+- Status: `active`
 - Focus: SIMD-oriented CPU experiments for comparison against Metal
 
 ## Objective
@@ -19,13 +19,13 @@ Describe what this strategy family is trying to achieve and why it is distinct f
 
 ## Open Hypotheses
 
-- Hypothesis 1:
+- Hypothesis 1: Flat-index the hot Jacobi loop to reduce repeated multidimensional address arithmetic.
 - Hypothesis 2:
 - Hypothesis 3:
 
 ## Risks
 
-- Risk 1:
+- Risk 1: A CPU-side cleanup pass may plateau quickly if the compiler already vectorizes the existing kernel well.
 - Risk 2:
 
 ## Notes For Agents
