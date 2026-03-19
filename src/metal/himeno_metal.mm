@@ -45,6 +45,8 @@ typedef struct {
   float mflops;
 } RunStats;
 
+static const int kCommandBufferBatchIterations = 8;
+
 static int new_mat(Matrix *mat, int mnums, int mrows, int mcols, int mdeps);
 static void clear_mat(Matrix *mat);
 static void set_param(int dims[], const char *size);
@@ -593,26 +595,30 @@ run_gpu_iterations(const MetalContext *ctx,
   id<MTLBuffer> dst_buf = wrk2_buf;
 
   double t0 = second();
-  for (int n = 0; n < nn; n++) {
+  for (int remaining = nn; remaining > 0; ) {
+    const int batch_iterations = remaining < kCommandBufferBatchIterations ? remaining : kCommandBufferBatchIterations;
     id<MTLCommandBuffer> cb = [ctx->queue commandBuffer];
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
     [enc setComputePipelineState:ctx->pipeline];
     [enc setBuffer:a_buf offset:0 atIndex:0];
     [enc setBuffer:b_buf offset:0 atIndex:1];
     [enc setBuffer:c_buf offset:0 atIndex:2];
-    [enc setBuffer:src_buf offset:0 atIndex:3];
     [enc setBuffer:bnd_buf offset:0 atIndex:4];
     [enc setBuffer:wrk1_buf offset:0 atIndex:5];
-    [enc setBuffer:dst_buf offset:0 atIndex:6];
     [enc setBytes:&params length:sizeof(params) atIndex:7];
-    [enc dispatchThreads:grid threadsPerThreadgroup:tg];
+    for (int i = 0; i < batch_iterations; i++) {
+      [enc setBuffer:src_buf offset:0 atIndex:3];
+      [enc setBuffer:dst_buf offset:0 atIndex:6];
+      [enc dispatchThreads:grid threadsPerThreadgroup:tg];
+
+      id<MTLBuffer> tmp = src_buf;
+      src_buf = dst_buf;
+      dst_buf = tmp;
+    }
     [enc endEncoding];
     [cb commit];
     [cb waitUntilCompleted];
-
-    id<MTLBuffer> tmp = src_buf;
-    src_buf = dst_buf;
-    dst_buf = tmp;
+    remaining -= batch_iterations;
   }
   double t1 = second();
 
