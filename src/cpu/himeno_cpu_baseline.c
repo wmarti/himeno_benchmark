@@ -332,63 +332,95 @@ jacobi(int nn,
 
     for (i = 1; i < imax; i++) {
       const size_t i_base = (size_t)i * row_stride;
+      const float *restrict p_im1_plane = p_data + i_base - row_stride;
+      const float *restrict p_i_plane = p_data + i_base;
+      const float *restrict p_ip1_plane = p_data + i_base + row_stride;
+      const float *restrict a0_plane = a_data + i_base;
+      const float *restrict a1_plane = a_data + plane_stride + i_base;
+      const float *restrict a2_plane = a_data + (plane_stride * 2) + i_base;
+      const float *restrict a3_plane = a_data + (plane_stride * 3) + i_base;
+      const float *restrict b0_plane = b_data + i_base;
+      const float *restrict b1_plane = b_data + plane_stride + i_base;
+      const float *restrict b2_plane = b_data + (plane_stride * 2) + i_base;
+      const float *restrict c0_plane = c_data + i_base;
+      const float *restrict c1_plane = c_data + plane_stride + i_base;
+      const float *restrict c2_plane = c_data + (plane_stride * 2) + i_base;
+      const float *restrict bnd_plane = bnd_data + i_base;
+      const float *restrict wrk1_plane = wrk1_data + i_base;
+      float *restrict wrk2_plane = wrk2_data + i_base;
 
       for (j = 1; j < jmax; j++) {
-        size_t idx = i_base + (size_t)j * col_stride + 1;
+        const size_t j_offset = (size_t)j * col_stride;
+        const float *restrict p_im1_j = p_im1_plane + j_offset;
+        const float *restrict p_j = p_i_plane + j_offset;
+        const float *restrict p_ip1_j = p_ip1_plane + j_offset;
+        const float *restrict p_im1_jm1 = p_im1_j - col_stride;
+        const float *restrict p_jm1 = p_j - col_stride;
+        const float *restrict p_ip1_jm1 = p_ip1_j - col_stride;
+        const float *restrict p_im1_jp1 = p_im1_j + col_stride;
+        const float *restrict p_jp1 = p_j + col_stride;
+        const float *restrict p_ip1_jp1 = p_ip1_j + col_stride;
+        const float *restrict a0 = a0_plane + j_offset;
+        const float *restrict a1 = a1_plane + j_offset;
+        const float *restrict a2 = a2_plane + j_offset;
+        const float *restrict a3 = a3_plane + j_offset;
+        const float *restrict b0 = b0_plane + j_offset;
+        const float *restrict b1 = b1_plane + j_offset;
+        const float *restrict b2 = b2_plane + j_offset;
+        const float *restrict c0 = c0_plane + j_offset;
+        const float *restrict c1 = c1_plane + j_offset;
+        const float *restrict c2 = c2_plane + j_offset;
+        const float *restrict bnd_row = bnd_plane + j_offset;
+        const float *restrict wrk1_row = wrk1_plane + j_offset;
+        float *restrict wrk2_row = wrk2_plane + j_offset;
 
-        for (k = 1; k < kmax; k++, idx++) {
-          const float p_center = p_data[idx];
-          const float p_ip1_j_k = p_data[idx + row_stride];
-          const float p_i_jp1_k = p_data[idx + col_stride];
-          const float p_i_j_kp1 = p_data[idx + 1];
-          const float p_ip1_jp1_k = p_data[idx + row_stride + col_stride];
-          const float p_ip1_jm1_k = p_data[idx + row_stride - col_stride];
-          const float p_im1_jp1_k = p_data[idx - row_stride + col_stride];
-          const float p_im1_jm1_k = p_data[idx - row_stride - col_stride];
-          const float p_i_jp1_kp1 = p_data[idx + col_stride + 1];
-          const float p_i_jm1_kp1 = p_data[idx - col_stride + 1];
-          const float p_i_jp1_km1 = p_data[idx + col_stride - 1];
-          const float p_i_jm1_km1 = p_data[idx - col_stride - 1];
-          const float p_ip1_j_kp1 = p_data[idx + row_stride + 1];
-          const float p_im1_j_kp1 = p_data[idx - row_stride + 1];
-          const float p_ip1_j_km1 = p_data[idx + row_stride - 1];
-          const float p_im1_j_km1 = p_data[idx - row_stride - 1];
-          const float a0 = a_data[idx];
-          const float a1 = a_data[plane_stride + idx];
-          const float a2 = a_data[(plane_stride * 2) + idx];
-          const float a3 = a_data[(plane_stride * 3) + idx];
-          const float b0 = b_data[idx];
-          const float b1 = b_data[plane_stride + idx];
-          const float b2 = b_data[(plane_stride * 2) + idx];
-          const float c0 = c_data[idx];
-          const float c1 = c_data[plane_stride + idx];
-          const float c2 = c_data[(plane_stride * 2) + idx];
+        for (k = 1; k < kmax; k++) {
+          const float p_center = p_j[k];
+          const float p_ip1_j_k = p_ip1_j[k];
+          const float p_i_jp1_k = p_jp1[k];
+          const float p_i_j_kp1 = p_j[k + 1];
+          const float p_ip1_jp1_k = p_ip1_jp1[k];
+          const float p_ip1_jm1_k = p_ip1_jm1[k];
+          const float p_im1_jp1_k = p_im1_jp1[k];
+          const float p_im1_jm1_k = p_im1_jm1[k];
+          const float p_i_jp1_kp1 = p_jp1[k + 1];
+          const float p_i_jm1_kp1 = p_jm1[k + 1];
+          const float p_i_jp1_km1 = p_jp1[k - 1];
+          const float p_i_jm1_km1 = p_jm1[k - 1];
+          const float p_ip1_j_kp1 = p_ip1_j[k + 1];
+          const float p_im1_j_kp1 = p_im1_j[k + 1];
+          const float p_ip1_j_km1 = p_ip1_j[k - 1];
+          const float p_im1_j_km1 = p_im1_j[k - 1];
 
-          s0 = a0 * p_ip1_j_k
-             + a1 * p_i_jp1_k
-             + a2 * p_i_j_kp1
-             + b0 * (p_ip1_jp1_k - p_ip1_jm1_k - p_im1_jp1_k + p_im1_jm1_k)
-             + b1 * (p_i_jp1_kp1 - p_i_jm1_kp1 - p_i_jp1_km1 + p_i_jm1_km1)
-             + b2 * (p_ip1_j_kp1 - p_im1_j_kp1 - p_ip1_j_km1 + p_im1_j_km1)
-             + c0 * p_data[idx - row_stride]
-             + c1 * p_data[idx - col_stride]
-             + c2 * p_data[idx - 1]
-             + wrk1_data[idx];
+          s0 = a0[k] * p_ip1_j_k
+             + a1[k] * p_i_jp1_k
+             + a2[k] * p_i_j_kp1
+             + b0[k] * (p_ip1_jp1_k - p_ip1_jm1_k - p_im1_jp1_k + p_im1_jm1_k)
+             + b1[k] * (p_i_jp1_kp1 - p_i_jm1_kp1 - p_i_jp1_km1 + p_i_jm1_km1)
+             + b2[k] * (p_ip1_j_kp1 - p_im1_j_kp1 - p_ip1_j_km1 + p_im1_j_km1)
+             + c0[k] * p_im1_j[k]
+             + c1[k] * p_jm1[k]
+             + c2[k] * p_j[k - 1]
+             + wrk1_row[k];
 
-          ss = (s0 * a3 - p_center) * bnd_data[idx];
+          ss = (s0 * a3[k] - p_center) * bnd_row[k];
 
           gosa += ss * ss;
-          wrk2_data[idx] = p_center + omega * ss;
+          wrk2_row[k] = p_center + omega * ss;
         }
       }
     }
 
     for (i = 1; i < imax; i++) {
       const size_t i_base = (size_t)i * row_stride;
+      float *restrict p_i_plane = p_data + i_base;
+      const float *restrict wrk2_i_plane = wrk2_data + i_base;
       for (j = 1; j < jmax; j++) {
-        size_t idx = i_base + (size_t)j * col_stride + 1;
-        for (k = 1; k < kmax; k++, idx++) {
-          p_data[idx] = wrk2_data[idx];
+        const size_t j_offset = (size_t)j * col_stride;
+        const float *restrict wrk2_row = wrk2_i_plane + j_offset;
+        float *restrict p_row = p_i_plane + j_offset;
+        for (k = 1; k < kmax; k++) {
+          p_row[k] = wrk2_row[k];
         }
       }
     }
