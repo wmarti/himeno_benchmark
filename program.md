@@ -4,12 +4,13 @@ This repository is run as a tree of benchmark experiments. The goal is to port a
 
 ## Read Order For Agents
 
+If the session started from `AGENTS.md`, continue in this order:
+
 1. `README.md`
-2. `program.md`
-3. `benchmark_spec.md`
-4. `progress.md`
-5. the relevant `families/<slug>.md`
-6. the relevant `nodes/<id>.md`
+2. `benchmark_spec.md`
+3. `progress.md`
+4. the relevant `families/<slug>.md`
+5. the relevant `nodes/<id>.md`
 
 ## Roles
 
@@ -61,4 +62,3 @@ This repository is run as a tree of benchmark experiments. The goal is to port a
 - Experiment nodes are descendants under a family.
 - Promote one champion per family before comparing families globally.
 - If a node becomes a fork point, branch beneath it instead of overloading the node with multiple ideas.
-

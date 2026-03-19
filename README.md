@@ -14,6 +14,7 @@ The upstream page states that the Himeno Benchmark is available under LGPL 2.0 o
 
 These files define the operating model for humans and agents:
 
+- `AGENTS.md`: entrypoint for fresh agent sessions and new clones
 - `program.md`: standing rules for how work is organized
 - `benchmark_spec.md`: invariant benchmark policy
 - `progress.md`: generated dashboard of current state
@@ -133,4 +134,3 @@ The initial CPU baseline is in `src/cpu/himeno_cpu_baseline.c`. It preserves the
 - configurable target duration
 - a parseable `RESULT ...` line for tooling
 - safe CLI-driven automation for iterative benchmarking
-
