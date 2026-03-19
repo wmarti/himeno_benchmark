@@ -566,7 +566,7 @@ require_buffer(const char *name, id<MTLBuffer> buffer)
 static MTLSize
 tiled_threadgroup_size(void)
 {
-  return MTLSizeMake(4, 4, 4);
+  return MTLSizeMake(4, 4, 8);
 }
 
 static MTLSize
@@ -574,7 +574,7 @@ tiled_threadgroup_count(const Params *params)
 {
   const uint32_t tile_i = 4u;
   const uint32_t tile_j = 4u;
-  const uint32_t tile_k = 4u;
+  const uint32_t tile_k = 8u;
   const uint32_t interior_i = params->imax - 1u;
   const uint32_t interior_j = params->jmax - 1u;
   const uint32_t interior_k = params->kmax - 1u;
