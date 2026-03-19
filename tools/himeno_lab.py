@@ -25,11 +25,8 @@ BENCHMARK_SPEC_FILE = Path("benchmark_spec.md")
 FAMILIES_DIR = Path("families")
 NODES_DIR = Path("nodes")
 PROFILE_PRIORITY = ["champion", "gate", "iterate", "smoke"]
-RESULT_PATTERN = re.compile(
-    r"RESULT size=(?P<size>\S+) target_seconds=(?P<target_seconds>[0-9.eE+-]+) "
-    r"loop_count=(?P<loop_count>\d+) mflops=(?P<mflops>[0-9.eE+-]+) "
-    r"cpu_seconds=(?P<cpu_seconds>[0-9.eE+-]+) gosa=(?P<gosa>[0-9.eE+-]+)"
-)
+INT_PATTERN = re.compile(r"^-?\d+$")
+FLOAT_PATTERN = re.compile(r"^-?(?:\d+\.\d*|\d*\.\d+|\d+)(?:[eE][+-]?\d+)?$")
 HISTORY_FIELDS = [
     "recorded_at",
     "profile",
@@ -42,12 +39,19 @@ HISTORY_FIELDS = [
     "branch",
     "commit",
     "dirty",
+    "backend",
     "size",
     "target_seconds",
     "loop_count",
     "mflops",
+    "elapsed_seconds",
+    "cpu_mflops",
     "cpu_seconds",
+    "gpu_mflops",
+    "gpu_seconds",
     "gosa",
+    "validation",
+    "max_abs_diff",
     "cpu_brand",
     "machine",
     "hypothesis",
@@ -224,7 +228,7 @@ def load_history(root: Path) -> list[dict[str, str]]:
         return []
     with path.open(newline="") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
-        return list(reader)
+        return [{field: row.get(field, "") for field in HISTORY_FIELDS} for row in reader]
 
 
 def append_history_row(root: Path, row: dict[str, str]) -> None:
@@ -233,6 +237,115 @@ def append_history_row(root: Path, row: dict[str, str]) -> None:
     with path.open("a", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=HISTORY_FIELDS, delimiter="\t")
         writer.writerow(row)
+
+
+def parse_result_value(raw: str) -> Any:
+    if raw in ("PASS", "FAIL"):
+        return raw
+    if INT_PATTERN.fullmatch(raw):
+        try:
+            return int(raw)
+        except ValueError:
+            return raw
+    if FLOAT_PATTERN.fullmatch(raw):
+        try:
+            return float(raw)
+        except ValueError:
+            return raw
+    return raw
+
+
+def parse_result_line(output: str) -> dict[str, Any]:
+    result_lines = [line.strip() for line in output.splitlines() if line.strip().startswith("RESULT ")]
+    if not result_lines:
+        raise SystemExit("Failed to parse benchmark output.")
+
+    parsed: dict[str, Any] = {}
+    for token in result_lines[-1][len("RESULT "):].split():
+        if "=" not in token:
+            continue
+        key, value = token.split("=", 1)
+        parsed[key] = parse_result_value(value)
+
+    for line in output.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Validation : "):
+            validation_value = stripped.split(":", 1)[1].strip().split()[0]
+            parsed.setdefault("validation", validation_value)
+    return parsed
+
+
+def to_float(value: Any, default: float = 0.0) -> float:
+    if value in ("", None):
+        return default
+    return float(value)
+
+
+def to_text(value: Any) -> str:
+    if value is None:
+        return ""
+    return str(value)
+
+
+def normalize_result_metrics(fields: dict[str, Any]) -> dict[str, Any]:
+    backend = to_text(fields.get("backend") or "cpu")
+    primary_mflops = fields.get("mflops")
+    if primary_mflops is None:
+        primary_mflops = fields.get("gpu_mflops", fields.get("cpu_mflops", ""))
+
+    elapsed_seconds = fields.get("elapsed_seconds")
+    if elapsed_seconds is None:
+        if backend == "metal" and fields.get("gpu_seconds") is not None:
+            elapsed_seconds = fields.get("gpu_seconds")
+        else:
+            elapsed_seconds = fields.get("cpu_seconds", "")
+
+    cpu_mflops = fields.get("cpu_mflops")
+    if cpu_mflops is None and backend == "cpu":
+        cpu_mflops = primary_mflops
+
+    cpu_seconds = fields.get("cpu_seconds")
+    if cpu_seconds is None and backend == "cpu":
+        cpu_seconds = elapsed_seconds
+
+    gosa = fields.get("gosa")
+    if gosa is None:
+        gosa = fields.get("cpu_gosa", "")
+
+    return {
+        "backend": backend,
+        "mflops": primary_mflops,
+        "elapsed_seconds": elapsed_seconds,
+        "cpu_mflops": cpu_mflops,
+        "cpu_seconds": cpu_seconds,
+        "gpu_mflops": fields.get("gpu_mflops", ""),
+        "gpu_seconds": fields.get("gpu_seconds", ""),
+        "gosa": gosa,
+        "validation": fields.get("validation", ""),
+        "max_abs_diff": fields.get("max_abs_diff", ""),
+    }
+
+
+def normalized_result_from_saved_result(result: dict[str, Any]) -> dict[str, Any]:
+    fields = dict(result.get("result_fields", {}))
+    for key in (
+        "backend",
+        "size",
+        "target_seconds",
+        "loop_count",
+        "mflops",
+        "elapsed_seconds",
+        "cpu_mflops",
+        "cpu_seconds",
+        "gpu_mflops",
+        "gpu_seconds",
+        "gosa",
+        "validation",
+        "max_abs_diff",
+    ):
+        if key in result and key not in fields:
+            fields[key] = result[key]
+    return normalize_result_metrics(fields)
 
 
 def family_doc_path(node: dict[str, Any]) -> Path:
@@ -339,7 +452,6 @@ def ensure_node_doc(root: Path, node: dict[str, Any]) -> None:
 
 
 def write_champions(root: Path, data: dict[str, Any], history: list[dict[str, str]]) -> None:
-    mapping = nodes_by_id(data)
     families = [node for node in data["nodes"] if node["kind"] == "family"]
     rows_by_family: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in history:
@@ -363,14 +475,14 @@ def write_champions(root: Path, data: dict[str, Any], history: list[dict[str, st
             rows,
             key=lambda row: (
                 profile_rank(row["profile"]),
-                -float(row["mflops"]),
+                -to_float(row["mflops"]),
                 row["recorded_at"],
             ),
         )[0]
         lines.append(
             f"- `{family['family_slug']}`: `{best['node_id']}` "
             f"at `{best['mflops']}` MFLOPS "
-            f"(`profile={best['profile']}`, `size={best['size']}`)"
+            f"(`backend={best['backend'] or 'cpu'}`, `profile={best['profile']}`, `size={best['size']}`)"
         )
 
     baseline_rows = [row for row in history if row["family_slug"] == "baseline"]
@@ -379,7 +491,7 @@ def write_champions(root: Path, data: dict[str, Any], history: list[dict[str, st
             baseline_rows,
             key=lambda row: (
                 profile_rank(row["profile"]),
-                -float(row["mflops"]),
+                -to_float(row["mflops"]),
                 row["recorded_at"],
             ),
         )[0]
@@ -390,7 +502,7 @@ def write_champions(root: Path, data: dict[str, Any], history: list[dict[str, st
                 "",
                 (
                     f"- `{best_baseline['node_id']}`: `{best_baseline['mflops']}` MFLOPS "
-                    f"(`profile={best_baseline['profile']}`, `size={best_baseline['size']}`)"
+                    f"(`backend={best_baseline['backend'] or 'cpu'}`, `profile={best_baseline['profile']}`, `size={best_baseline['size']}`)"
                 ),
             ]
         )
@@ -442,13 +554,13 @@ def write_progress(root: Path, data: dict[str, Any], history: list[dict[str, str
                     family_rows,
                     key=lambda row: (
                         profile_rank(row["profile"]),
-                        -float(row["mflops"]),
+                        -to_float(row["mflops"]),
                         row["recorded_at"],
                     ),
                 )[0]
                 summary = (
                     f"best accepted `{best['node_id']}` at `{best['mflops']}` MFLOPS "
-                    f"(`profile={best['profile']}`, `size={best['size']}`)"
+                    f"(`backend={best['backend'] or 'cpu'}`, `profile={best['profile']}`, `size={best['size']}`)"
                 )
             else:
                 summary = "no accepted results yet"
@@ -464,7 +576,7 @@ def write_progress(root: Path, data: dict[str, Any], history: list[dict[str, str
         for node in active_nodes:
             latest = latest_by_node.get(node["id"])
             latest_summary = (
-                f" Latest accepted: `{latest['mflops']}` MFLOPS (`profile={latest['profile']}`, `size={latest['size']}`)"
+                f" Latest accepted: `{latest['mflops']}` MFLOPS (`backend={latest['backend'] or 'cpu'}`, `profile={latest['profile']}`, `size={latest['size']}`)"
                 if latest
                 else " No accepted results yet."
             )
@@ -479,7 +591,7 @@ def write_progress(root: Path, data: dict[str, Any], history: list[dict[str, str
         for row in sorted(history, key=lambda item: item["recorded_at"], reverse=True)[:10]:
             lines.append(
                 f"- `{row['recorded_at']}` `{row['node_id']}` `{row['mflops']}` MFLOPS "
-                f"(`profile={row['profile']}`, `size={row['size']}`, `dirty={row['dirty']}`)"
+                f"(`backend={row['backend'] or 'cpu'}`, `profile={row['profile']}`, `size={row['size']}`, `dirty={row['dirty']}`)"
             )
     else:
         lines.append("- No accepted results have been recorded yet.")
@@ -713,9 +825,8 @@ def command_bench_run(args: argparse.Namespace) -> int:
     if process.stderr:
         print(process.stderr, file=sys.stderr, end="")
 
-    match = RESULT_PATTERN.search(process.stdout)
-    if not match:
-        raise SystemExit("Failed to parse benchmark output.")
+    result_fields = parse_result_line(process.stdout)
+    metrics = normalize_result_metrics(result_fields)
 
     timestamp = datetime.now(timezone.utc)
     result = {
@@ -734,12 +845,20 @@ def command_bench_run(args: argparse.Namespace) -> int:
         "worktree": str(cwd),
         "build_target": args.build_target,
         "binary": args.binary,
-        "size": match.group("size"),
-        "target_seconds": float(match.group("target_seconds")),
-        "loop_count": int(match.group("loop_count")),
-        "mflops": float(match.group("mflops")),
-        "cpu_seconds": float(match.group("cpu_seconds")),
-        "gosa": float(match.group("gosa")),
+        "backend": metrics["backend"],
+        "size": result_fields.get("size", args.size),
+        "target_seconds": result_fields.get("target_seconds", args.target_seconds),
+        "loop_count": result_fields.get("loop_count", ""),
+        "mflops": metrics["mflops"],
+        "elapsed_seconds": metrics["elapsed_seconds"],
+        "cpu_mflops": metrics["cpu_mflops"],
+        "cpu_seconds": metrics["cpu_seconds"],
+        "gpu_mflops": metrics["gpu_mflops"],
+        "gpu_seconds": metrics["gpu_seconds"],
+        "gosa": metrics["gosa"],
+        "validation": metrics["validation"],
+        "max_abs_diff": metrics["max_abs_diff"],
+        "result_fields": result_fields,
         "focus": node["focus"],
         "hypothesis": node["hypothesis"],
         "machine": machine_info(),
@@ -763,6 +882,7 @@ def command_history_add(args: argparse.Namespace) -> int:
     result_path = Path(args.result_json).expanduser().resolve()
     result = json.loads(result_path.read_text())
     node = find_node(data, result["node"])
+    metrics = normalized_result_from_saved_result(result)
 
     canonical_result_path = relative_path(root, result_path)
     if any(row["result_json"] == canonical_result_path for row in history) and not args.force:
@@ -781,12 +901,19 @@ def command_history_add(args: argparse.Namespace) -> int:
         "branch": result.get("branch", ""),
         "commit": result.get("commit", ""),
         "dirty": str(result.get("dirty", "")),
+        "backend": metrics["backend"],
         "size": str(result.get("size", "")),
         "target_seconds": str(result.get("target_seconds", "")),
         "loop_count": str(result.get("loop_count", "")),
-        "mflops": str(result.get("mflops", "")),
-        "cpu_seconds": str(result.get("cpu_seconds", "")),
-        "gosa": str(result.get("gosa", "")),
+        "mflops": to_text(metrics["mflops"]),
+        "elapsed_seconds": to_text(metrics["elapsed_seconds"]),
+        "cpu_mflops": to_text(metrics["cpu_mflops"]),
+        "cpu_seconds": to_text(metrics["cpu_seconds"]),
+        "gpu_mflops": to_text(metrics["gpu_mflops"]),
+        "gpu_seconds": to_text(metrics["gpu_seconds"]),
+        "gosa": to_text(metrics["gosa"]),
+        "validation": to_text(metrics["validation"]),
+        "max_abs_diff": to_text(metrics["max_abs_diff"]),
         "cpu_brand": str(machine.get("cpu_brand", "")),
         "machine": str(machine.get("hostname", "")),
         "hypothesis": result.get("hypothesis", node["hypothesis"]),
@@ -805,18 +932,21 @@ def command_history_add(args: argparse.Namespace) -> int:
 def command_compare(args: argparse.Namespace) -> int:
     lhs = json.loads(Path(args.left).read_text())
     rhs = json.loads(Path(args.right).read_text())
+    lhs_metrics = normalized_result_from_saved_result(lhs)
+    rhs_metrics = normalized_result_from_saved_result(rhs)
 
-    speedup = rhs["mflops"] / lhs["mflops"]
+    speedup = to_float(rhs_metrics["mflops"]) / to_float(lhs_metrics["mflops"])
     delta_percent = (speedup - 1.0) * 100.0
-    cpu_ratio = rhs["cpu_seconds"] / lhs["cpu_seconds"]
+    elapsed_ratio = to_float(rhs_metrics["elapsed_seconds"]) / to_float(lhs_metrics["elapsed_seconds"])
 
     print(f"left : {args.left}")
     print(f"right: {args.right}")
-    print(f"size : {lhs['size']} -> {rhs['size']}")
-    print(f"mflops: {lhs['mflops']:.6f} -> {rhs['mflops']:.6f}")
+    print(f"backend: {lhs_metrics['backend']} -> {rhs_metrics['backend']}")
+    print(f"size : {lhs.get('size')} -> {rhs.get('size')}")
+    print(f"mflops: {to_float(lhs_metrics['mflops']):.6f} -> {to_float(rhs_metrics['mflops']):.6f}")
     print(f"delta : {delta_percent:+.2f}%")
-    print(f"cpu   : {lhs['cpu_seconds']:.6f} -> {rhs['cpu_seconds']:.6f}")
-    print(f"ratio : {cpu_ratio:.4f}x")
+    print(f"secs  : {to_float(lhs_metrics['elapsed_seconds']):.6f} -> {to_float(rhs_metrics['elapsed_seconds']):.6f}")
+    print(f"ratio : {elapsed_ratio:.4f}x")
     return 0
 
 

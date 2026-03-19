@@ -32,6 +32,7 @@ These are policy defaults. If you deviate, state the reason clearly in the accep
 - Use the same benchmark profile for the parent and child when comparing them.
 - Keep the note in `results/history.tsv` short and factual.
 - If the run is exploratory or noisy, keep it in `results/runs/` and do not promote it to `results/history.tsv`.
+- For non-CPU backends, record the primary backend metrics plus the validation and reference metrics in the same accepted-result row.
 
 ## Correctness Expectations
 
@@ -44,6 +45,7 @@ These are policy defaults. If you deviate, state the reason clearly in the accep
 
 - Raw local runs live in `results/runs/`.
 - Accepted runs live in `results/history.tsv`.
+- Accepted rows store the primary backend throughput in `mflops` and the primary backend elapsed time in `elapsed_seconds`.
+- If a run also reports CPU or GPU-specific reference metrics, they should be preserved in the corresponding `cpu_*` or `gpu_*` columns.
 - `results/champions.md` summarizes the best accepted result per family.
 - `progress.md` summarizes the active tree and recent accepted work.
-
