@@ -1,13 +1,17 @@
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 
+#define HIMENO_CACHELINE_BYTES 64
+#define ASSUME_ALIGNED_64(ptr) (__builtin_assume_aligned((ptr), HIMENO_CACHELINE_BYTES))
 #define MR(mt,n,r,c,d)  mt->m[(n) * mt->mrows * mt->mcols * mt->mdeps + (r) * mt->mcols * mt->mdeps + (c) * mt->mdeps + (d)]
 #define DEFAULT_TARGET_SECONDS 60.0
 
 struct Mat {
+  void *base;
   float *m;
   int mnums;
   int mrows;
@@ -252,12 +256,24 @@ set_param(int dims[], const char *size)
 static int
 new_mat(Matrix *mat, int mnums, int mrows, int mcols, int mdeps)
 {
+  const size_t element_count = (size_t)mnums * (size_t)mrows * (size_t)mcols *
+                               (size_t)mdeps;
+  const size_t bytes = element_count * sizeof(float);
+  void *raw = NULL;
+
+  mat->base = NULL;
   mat->mnums = mnums;
   mat->mrows = mrows;
   mat->mcols = mcols;
   mat->mdeps = mdeps;
-  mat->m = (float *)malloc((size_t)mnums * (size_t)mrows * (size_t)mcols *
-                           (size_t)mdeps * sizeof(float));
+
+  if (posix_memalign(&raw, HIMENO_CACHELINE_BYTES, bytes) != 0) {
+    mat->m = NULL;
+    return 0;
+  }
+
+  mat->base = raw;
+  mat->m = (float *)raw;
 
   return mat->m != NULL;
 }
@@ -285,9 +301,10 @@ copy_interior(Matrix *restrict dst, Matrix *restrict src)
 static void
 clear_mat(Matrix *mat)
 {
-  if (mat->m != NULL) {
-    free(mat->m);
+  if (mat->base != NULL) {
+    free(mat->base);
   }
+  mat->base = NULL;
   mat->m = NULL;
   mat->mnums = 0;
   mat->mrows = 0;
@@ -363,10 +380,8 @@ jacobi(int nn,
 
       for (j = 1; j < jmax; j++) {
         const size_t j_base = (size_t)j * col_stride;
-        const size_t idx_base = i_base + j_base + 1;
-        const size_t im1_base = i_base - row_stride;
-        const size_t jm1_base = j_base - col_stride;
-        const float *restrict p_im1_jm1 = p_data + im1_base + jm1_base;
+        const size_t row_base = i_base + j_base;
+        const float *restrict p_im1_jm1 = ASSUME_ALIGNED_64(p_data + row_base - row_stride - col_stride);
         const float *restrict p_im1_j = p_im1_jm1 + col_stride;
         const float *restrict p_im1_jp1 = p_im1_j + col_stride;
         const float *restrict p_i_jm1 = p_im1_jm1 + row_stride;
@@ -375,20 +390,19 @@ jacobi(int nn,
         const float *restrict p_ip1_jm1 = p_i_jm1 + row_stride;
         const float *restrict p_ip1_j = p_ip1_jm1 + col_stride;
         const float *restrict p_ip1_jp1 = p_i_jp1 + row_stride;
-        const float *restrict a0_row = a_data + idx_base;
+        const float *restrict a0_row = ASSUME_ALIGNED_64(a_data + row_base);
         const float *restrict a1_row = a0_row + plane_stride;
         const float *restrict a2_row = a1_row + plane_stride;
         const float *restrict a3_row = a2_row + plane_stride;
-        const float *restrict b0_row = b_data + idx_base;
+        const float *restrict b0_row = ASSUME_ALIGNED_64(b_data + row_base);
         const float *restrict b1_row = b0_row + plane_stride;
         const float *restrict b2_row = b1_row + plane_stride;
-        const float *restrict c0_row = c_data + idx_base;
+        const float *restrict c0_row = ASSUME_ALIGNED_64(c_data + row_base);
         const float *restrict c1_row = c0_row + plane_stride;
         const float *restrict c2_row = c1_row + plane_stride;
-        const float *restrict bnd_row = bnd_data + idx_base;
-        const float *restrict wrk1_row = wrk1_data + idx_base;
-        float *restrict wrk2_row = wrk2_data + idx_base;
-        size_t idx = idx_base;
+        const float *restrict bnd_row = ASSUME_ALIGNED_64(bnd_data + row_base);
+        const float *restrict wrk1_row = ASSUME_ALIGNED_64(wrk1_data + row_base);
+        float *restrict wrk2_row = ASSUME_ALIGNED_64(wrk2_data + row_base);
         float p_im1_jm1_km1 = p_im1_jm1[0];
         float p_im1_jm1_k = p_im1_jm1[1];
         float p_im1_jm1_kp1 = p_im1_jm1[2];
@@ -417,18 +431,18 @@ jacobi(int nn,
         float p_ip1_jp1_k = p_ip1_jp1[1];
         float p_ip1_jp1_kp1 = p_ip1_jp1[2];
 
-        for (k = 1; k < kmax; k++, idx++) {
+        for (k = 1; k < kmax; k++) {
           const float p_center = p_i_j_k;
-          const float a0 = a0_row[0];
-          const float a1 = a1_row[0];
-          const float a2 = a2_row[0];
-          const float a3 = a3_row[0];
-          const float b0 = b0_row[0];
-          const float b1 = b1_row[0];
-          const float b2 = b2_row[0];
-          const float c0 = c0_row[0];
-          const float c1 = c1_row[0];
-          const float c2 = c2_row[0];
+          const float a0 = a0_row[1];
+          const float a1 = a1_row[1];
+          const float a2 = a2_row[1];
+          const float a3 = a3_row[1];
+          const float b0 = b0_row[1];
+          const float b1 = b1_row[1];
+          const float b2 = b2_row[1];
+          const float c0 = c0_row[1];
+          const float c1 = c1_row[1];
+          const float c2 = c2_row[1];
 
           s0 = a0 * p_ip1_j_k
              + a1 * p_i_jp1_k
@@ -436,15 +450,15 @@ jacobi(int nn,
              + b0 * (p_ip1_jp1_k - p_ip1_jm1_k - p_im1_jp1_k + p_im1_jm1_k)
              + b1 * (p_i_jp1_kp1 - p_i_jm1_kp1 - p_i_jp1_km1 + p_i_jm1_km1)
              + b2 * (p_ip1_j_kp1 - p_im1_j_kp1 - p_ip1_j_km1 + p_im1_j_km1)
-          + c0 * p_data[idx - row_stride]
-          + c1 * p_data[idx - col_stride]
-          + c2 * p_data[idx - 1]
-          + wrk1_row[0];
+          + c0 * p_im1_j[1]
+          + c1 * p_i_jm1[1]
+          + c2 * p_i_j[0]
+          + wrk1_row[1];
 
-          ss = (s0 * a3 - p_center) * bnd_row[0];
+          ss = (s0 * a3 - p_center) * bnd_row[1];
 
           gosa += ss * ss;
-          wrk2_row[0] = p_center + omega * ss;
+          wrk2_row[1] = p_center + omega * ss;
 
           SHIFT_NEIGHBOR_ROW(p_im1_jm1_km1, p_im1_jm1_k, p_im1_jm1_kp1, p_im1_jm1);
           SHIFT_NEIGHBOR_ROW(p_im1_j_km1, p_im1_j_k, p_im1_j_kp1, p_im1_j);
@@ -455,7 +469,6 @@ jacobi(int nn,
           SHIFT_NEIGHBOR_ROW(p_ip1_jm1_km1, p_ip1_jm1_k, p_ip1_jm1_kp1, p_ip1_jm1);
           SHIFT_NEIGHBOR_ROW(p_ip1_j_km1, p_ip1_j_k, p_ip1_j_kp1, p_ip1_j);
           SHIFT_NEIGHBOR_ROW(p_ip1_jp1_km1, p_ip1_jp1_k, p_ip1_jp1_kp1, p_ip1_jp1);
-          idx++;
           a0_row++;
           a1_row++;
           a2_row++;
