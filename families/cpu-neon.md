@@ -20,7 +20,7 @@ Describe what this strategy family is trying to achieve and why it is distinct f
 ## Open Hypotheses
 
 - Hypothesis 1: Flat-index the hot Jacobi loop to reduce repeated multidimensional address arithmetic.
-- Hypothesis 2:
+- Hypothesis 2: Separate stencil update and copy-back into distinct helpers so Apple clang can schedule each phase more cleanly.
 - Hypothesis 3:
 
 ## Risks

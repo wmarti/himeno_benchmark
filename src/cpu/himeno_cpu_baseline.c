@@ -22,6 +22,7 @@ static void clear_mat(Matrix *mat);
 static void set_param(int dims[], const char *size);
 static void mat_set(Matrix *mat, int plane, float value);
 static void mat_set_init(Matrix *mat);
+static void copy_interior(Matrix *restrict dst, Matrix *restrict src);
 static float jacobi(int n,
                     Matrix *restrict m1, Matrix *restrict m2, Matrix *restrict m3,
                     Matrix *restrict m4, Matrix *restrict m5, Matrix *restrict m6,
@@ -262,6 +263,26 @@ new_mat(Matrix *mat, int mnums, int mrows, int mcols, int mdeps)
 }
 
 static void
+copy_interior(Matrix *restrict dst, Matrix *restrict src)
+{
+  const size_t row_stride = (size_t)dst->mcols * (size_t)dst->mdeps;
+  const size_t col_stride = (size_t)dst->mdeps;
+  const size_t copy_bytes = (size_t)(dst->mdeps - 2) * sizeof(float);
+  int i, j;
+  float *restrict dst_data = dst->m;
+  const float *restrict src_data = src->m;
+
+  for (i = 1; i < dst->mrows - 1; i++) {
+    const size_t i_base = (size_t)i * row_stride;
+
+    for (j = 1; j < dst->mcols - 1; j++) {
+      const size_t idx = i_base + (size_t)j * col_stride + 1;
+      memcpy(dst_data + idx, src_data + idx, copy_bytes);
+    }
+  }
+}
+
+static void
 clear_mat(Matrix *mat)
 {
   if (mat->m != NULL) {
@@ -383,15 +404,7 @@ jacobi(int nn,
       }
     }
 
-    for (i = 1; i < imax; i++) {
-      const size_t i_base = (size_t)i * row_stride;
-      for (j = 1; j < jmax; j++) {
-        size_t idx = i_base + (size_t)j * col_stride + 1;
-        for (k = 1; k < kmax; k++, idx++) {
-          p_data[idx] = wrk2_data[idx];
-        }
-      }
-    }
+    copy_interior(p, wrk2);
   }
 
   return gosa;
