@@ -1,13 +1,17 @@
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 
+#define HIMENO_CACHELINE_BYTES 64
+#define HIMENO_INTERIOR_BIAS_BYTES (HIMENO_CACHELINE_BYTES - sizeof(float))
 #define MR(mt,n,r,c,d)  mt->m[(n) * mt->mrows * mt->mcols * mt->mdeps + (r) * mt->mcols * mt->mdeps + (c) * mt->mdeps + (d)]
 #define DEFAULT_TARGET_SECONDS 60.0
 
 struct Mat {
+  void *base;
   float *m;
   int mnums;
   int mrows;
@@ -252,14 +256,33 @@ set_param(int dims[], const char *size)
 static int
 new_mat(Matrix *mat, int mnums, int mrows, int mcols, int mdeps)
 {
+  const size_t element_count = (size_t)mnums * (size_t)mrows * (size_t)mcols *
+                               (size_t)mdeps;
+  const size_t bytes = element_count * sizeof(float);
+  const size_t total_bytes = bytes + 2 * HIMENO_CACHELINE_BYTES;
+  uintptr_t raw_addr;
+  uintptr_t aligned_addr;
+  void *raw = malloc(total_bytes);
+  /* Bias the logical matrix start so the hot interior k=1 cell is cache-line aligned. */
+
+  mat->base = NULL;
+  mat->m = NULL;
   mat->mnums = mnums;
   mat->mrows = mrows;
   mat->mcols = mcols;
   mat->mdeps = mdeps;
-  mat->m = (float *)malloc((size_t)mnums * (size_t)mrows * (size_t)mcols *
-                           (size_t)mdeps * sizeof(float));
 
-  return mat->m != NULL;
+  if (raw == NULL) {
+    return 0;
+  }
+
+  raw_addr = (uintptr_t)raw;
+  aligned_addr = (raw_addr + (HIMENO_CACHELINE_BYTES - 1)) &
+                 ~(uintptr_t)(HIMENO_CACHELINE_BYTES - 1);
+  mat->base = raw;
+  mat->m = (float *)(aligned_addr + HIMENO_INTERIOR_BIAS_BYTES);
+
+  return 1;
 }
 
 static void
@@ -285,9 +308,10 @@ copy_interior(Matrix *restrict dst, Matrix *restrict src)
 static void
 clear_mat(Matrix *mat)
 {
-  if (mat->m != NULL) {
-    free(mat->m);
+  if (mat->base != NULL) {
+    free(mat->base);
   }
+  mat->base = NULL;
   mat->m = NULL;
   mat->mnums = 0;
   mat->mrows = 0;
@@ -344,6 +368,8 @@ jacobi(int nn,
   const float *restrict wrk1_data = wrk1->m;
   float *restrict wrk2_data = wrk2->m;
 
+#define ASSUME_ALIGNED_64(ptr) (__builtin_assume_aligned((ptr), HIMENO_CACHELINE_BYTES))
+
 #define SHIFT_NEIGHBOR_ROW(km1, kcur, kp1, base_ptr) do { \
     (km1) = (kcur); \
     (kcur) = (kp1); \
@@ -364,30 +390,28 @@ jacobi(int nn,
       for (j = 1; j < jmax; j++) {
         const size_t j_base = (size_t)j * col_stride;
         const size_t idx_base = i_base + j_base + 1;
-        const size_t im1_base = i_base - row_stride;
-        const size_t jm1_base = j_base - col_stride;
-        const float *restrict p_im1_jm1 = p_data + im1_base + jm1_base;
+        const float *restrict p_i_j = ASSUME_ALIGNED_64(p_data + idx_base);
+        const float *restrict p_im1_jm1 = p_i_j - row_stride - col_stride;
         const float *restrict p_im1_j = p_im1_jm1 + col_stride;
         const float *restrict p_im1_jp1 = p_im1_j + col_stride;
         const float *restrict p_i_jm1 = p_im1_jm1 + row_stride;
-        const float *restrict p_i_j = p_i_jm1 + col_stride;
         const float *restrict p_i_jp1 = p_i_j + col_stride;
         const float *restrict p_ip1_jm1 = p_i_jm1 + row_stride;
         const float *restrict p_ip1_j = p_ip1_jm1 + col_stride;
         const float *restrict p_ip1_jp1 = p_i_jp1 + row_stride;
-        const float *restrict a0_row = a_data + idx_base;
+        const float *restrict a0_row = ASSUME_ALIGNED_64(a_data + idx_base);
         const float *restrict a1_row = a0_row + plane_stride;
         const float *restrict a2_row = a1_row + plane_stride;
         const float *restrict a3_row = a2_row + plane_stride;
-        const float *restrict b0_row = b_data + idx_base;
+        const float *restrict b0_row = ASSUME_ALIGNED_64(b_data + idx_base);
         const float *restrict b1_row = b0_row + plane_stride;
         const float *restrict b2_row = b1_row + plane_stride;
-        const float *restrict c0_row = c_data + idx_base;
+        const float *restrict c0_row = ASSUME_ALIGNED_64(c_data + idx_base);
         const float *restrict c1_row = c0_row + plane_stride;
         const float *restrict c2_row = c1_row + plane_stride;
-        const float *restrict bnd_row = bnd_data + idx_base;
-        const float *restrict wrk1_row = wrk1_data + idx_base;
-        float *restrict wrk2_row = wrk2_data + idx_base;
+        const float *restrict bnd_row = ASSUME_ALIGNED_64(bnd_data + idx_base);
+        const float *restrict wrk1_row = ASSUME_ALIGNED_64(wrk1_data + idx_base);
+        float *restrict wrk2_row = ASSUME_ALIGNED_64(wrk2_data + idx_base);
         size_t idx = idx_base;
         float p_im1_jm1_km1 = p_im1_jm1[0];
         float p_im1_jm1_k = p_im1_jm1[1];
@@ -479,6 +503,7 @@ jacobi(int nn,
   return gosa;
 
 #undef SHIFT_NEIGHBOR_ROW
+#undef ASSUME_ALIGNED_64
 }
 
 static double
