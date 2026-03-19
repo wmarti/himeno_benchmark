@@ -407,8 +407,8 @@ run_gpu_iterations(const MetalContext *ctx,
     [enc setComputePipelineState:ctx->pipeline];
     [enc setBuffer:coeff_buffer offset:coeff_pack_offset atIndex:0];
     [enc setBuffer:state_buffer offset:p_offset atIndex:1];
-    [enc setBuffer:state_buffer offset:bnd_offset atIndex:2];
-    [enc setBuffer:state_buffer offset:wrk1_offset atIndex:3];
+    [enc setBuffer:coeff_buffer offset:bnd_offset atIndex:2];
+    [enc setBuffer:coeff_buffer offset:wrk1_offset atIndex:3];
     [enc setBuffer:state_buffer offset:wrk2_offset atIndex:4];
     [enc setBytes:params length:sizeof(*params) atIndex:5];
     [enc dispatchThreads:grid threadsPerThreadgroup:tg];

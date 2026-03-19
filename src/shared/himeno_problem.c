@@ -222,9 +222,9 @@ himeno_problem_fill(HimenoProblem *problem)
   float *state = region_base_mut(problem, HIMENO_STORAGE_REGION_STATE);
   float *coeff = region_base_mut(problem, HIMENO_STORAGE_REGION_COEFF);
   float *p = state + problem->layout.buffers[HIMENO_BUFFER_P].offset_floats;
-  float *bnd = state + problem->layout.buffers[HIMENO_BUFFER_BND].offset_floats;
-  float *wrk1 = state + problem->layout.buffers[HIMENO_BUFFER_WRK1].offset_floats;
   float *wrk2 = state + problem->layout.buffers[HIMENO_BUFFER_WRK2].offset_floats;
+  float *bnd = coeff + problem->layout.buffers[HIMENO_BUFFER_BND].offset_floats;
+  float *wrk1 = coeff + problem->layout.buffers[HIMENO_BUFFER_WRK1].offset_floats;
   float *a = coeff + problem->layout.buffers[HIMENO_BUFFER_A].offset_floats;
   float *b = coeff + problem->layout.buffers[HIMENO_BUFFER_B].offset_floats;
   float *c = coeff + problem->layout.buffers[HIMENO_BUFFER_C].offset_floats;
@@ -353,10 +353,10 @@ buffer_region(HimenoBufferRole role)
 {
   switch (role) {
   case HIMENO_BUFFER_P:
-  case HIMENO_BUFFER_BND:
-  case HIMENO_BUFFER_WRK1:
   case HIMENO_BUFFER_WRK2:
     return HIMENO_STORAGE_REGION_STATE;
+  case HIMENO_BUFFER_BND:
+  case HIMENO_BUFFER_WRK1:
   case HIMENO_BUFFER_A:
   case HIMENO_BUFFER_B:
   case HIMENO_BUFFER_C:
