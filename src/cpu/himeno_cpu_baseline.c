@@ -355,6 +355,7 @@ jacobi(int nn,
       const size_t i_base = (size_t)i * row_stride;
 
       for (j = 1; j < jmax; j++) {
+        k = 1;
         const size_t j_base = (size_t)j * col_stride;
         const size_t block_base = i_base + j_base + 1;
         const size_t im1_base = i_base - row_stride;
