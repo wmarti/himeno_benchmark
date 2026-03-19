@@ -4,6 +4,13 @@
 #include <string.h>
 #include <sys/time.h>
 
+#if defined(__ARM_NEON) || defined(__ARM_NEON__) || defined(__aarch64__)
+#include <arm_neon.h>
+#define HIMENO_HAS_NEON 1
+#else
+#define HIMENO_HAS_NEON 0
+#endif
+
 #define MR(mt,n,r,c,d)  mt->m[(n) * mt->mrows * mt->mcols * mt->mdeps + (r) * mt->mcols * mt->mdeps + (c) * mt->mdeps + (d)]
 #define DEFAULT_TARGET_SECONDS 60.0
 
@@ -42,6 +49,16 @@ static Matrix p;
 static Matrix bnd;
 static Matrix wrk1;
 static Matrix wrk2;
+
+#if HIMENO_HAS_NEON
+static inline float
+horizontal_add_f32x4(float32x4_t value)
+{
+  float32x2_t sum = vadd_f32(vget_low_f32(value), vget_high_f32(value));
+  sum = vpadd_f32(sum, sum);
+  return vget_lane_f32(sum, 0);
+}
+#endif
 
 int
 main(int argc, char *argv[])
@@ -330,7 +347,7 @@ jacobi(int nn,
        Matrix *restrict p, Matrix *restrict bnd,
        Matrix *restrict wrk1, Matrix *restrict wrk2)
 {
-  int i, j, k, n;
+  int i, j, n;
   int imax, jmax, kmax;
   float gosa, s0, ss;
   const size_t row_stride = (size_t)p->mcols * (size_t)p->mdeps;
@@ -357,50 +374,176 @@ jacobi(int nn,
       for (j = 1; j < jmax; j++) {
         size_t idx = i_base + (size_t)j * col_stride + 1;
 
-        for (k = 1; k < kmax; k++, idx++) {
-          const float p_center = p_data[idx];
-          const float p_ip1_j_k = p_data[idx + row_stride];
-          const float p_i_jp1_k = p_data[idx + col_stride];
-          const float p_i_j_kp1 = p_data[idx + 1];
-          const float p_ip1_jp1_k = p_data[idx + row_stride + col_stride];
-          const float p_ip1_jm1_k = p_data[idx + row_stride - col_stride];
-          const float p_im1_jp1_k = p_data[idx - row_stride + col_stride];
-          const float p_im1_jm1_k = p_data[idx - row_stride - col_stride];
-          const float p_i_jp1_kp1 = p_data[idx + col_stride + 1];
-          const float p_i_jm1_kp1 = p_data[idx - col_stride + 1];
-          const float p_i_jp1_km1 = p_data[idx + col_stride - 1];
-          const float p_i_jm1_km1 = p_data[idx - col_stride - 1];
-          const float p_ip1_j_kp1 = p_data[idx + row_stride + 1];
-          const float p_im1_j_kp1 = p_data[idx - row_stride + 1];
-          const float p_ip1_j_km1 = p_data[idx + row_stride - 1];
-          const float p_im1_j_km1 = p_data[idx - row_stride - 1];
-          const float a0 = a_data[idx];
-          const float a1 = a_data[plane_stride + idx];
-          const float a2 = a_data[(plane_stride * 2) + idx];
-          const float a3 = a_data[(plane_stride * 3) + idx];
-          const float b0 = b_data[idx];
-          const float b1 = b_data[plane_stride + idx];
-          const float b2 = b_data[(plane_stride * 2) + idx];
-          const float c0 = c_data[idx];
-          const float c1 = c_data[plane_stride + idx];
-          const float c2 = c_data[(plane_stride * 2) + idx];
+#define HIMO_SCALAR_STEP(INDEX) do { \
+          const size_t _idx = (INDEX); \
+          const float p_center = p_data[_idx]; \
+          const float p_ip1_j_k = p_data[_idx + row_stride]; \
+          const float p_i_jp1_k = p_data[_idx + col_stride]; \
+          const float p_i_j_kp1 = p_data[_idx + 1]; \
+          const float p_ip1_jp1_k = p_data[_idx + row_stride + col_stride]; \
+          const float p_ip1_jm1_k = p_data[_idx + row_stride - col_stride]; \
+          const float p_im1_jp1_k = p_data[_idx - row_stride + col_stride]; \
+          const float p_im1_jm1_k = p_data[_idx - row_stride - col_stride]; \
+          const float p_i_jp1_kp1 = p_data[_idx + col_stride + 1]; \
+          const float p_i_jm1_kp1 = p_data[_idx - col_stride + 1]; \
+          const float p_i_jp1_km1 = p_data[_idx + col_stride - 1]; \
+          const float p_i_jm1_km1 = p_data[_idx - col_stride - 1]; \
+          const float p_ip1_j_kp1 = p_data[_idx + row_stride + 1]; \
+          const float p_im1_j_kp1 = p_data[_idx - row_stride + 1]; \
+          const float p_ip1_j_km1 = p_data[_idx + row_stride - 1]; \
+          const float p_im1_j_km1 = p_data[_idx - row_stride - 1]; \
+          const float a0 = a_data[_idx]; \
+          const float a1 = a_data[plane_stride + _idx]; \
+          const float a2 = a_data[(plane_stride * 2) + _idx]; \
+          const float a3 = a_data[(plane_stride * 3) + _idx]; \
+          const float b0 = b_data[_idx]; \
+          const float b1 = b_data[plane_stride + _idx]; \
+          const float b2 = b_data[(plane_stride * 2) + _idx]; \
+          const float c0 = c_data[_idx]; \
+          const float c1 = c_data[plane_stride + _idx]; \
+          const float c2 = c_data[(plane_stride * 2) + _idx]; \
+          s0 = a0 * p_ip1_j_k \
+             + a1 * p_i_jp1_k \
+             + a2 * p_i_j_kp1 \
+             + b0 * (p_ip1_jp1_k - p_ip1_jm1_k - p_im1_jp1_k + p_im1_jm1_k) \
+             + b1 * (p_i_jp1_kp1 - p_i_jm1_kp1 - p_i_jp1_km1 + p_i_jm1_km1) \
+             + b2 * (p_ip1_j_kp1 - p_im1_j_kp1 - p_ip1_j_km1 + p_im1_j_km1) \
+             + c0 * p_data[_idx - row_stride] \
+             + c1 * p_data[_idx - col_stride] \
+             + c2 * p_data[_idx - 1] \
+             + wrk1_data[_idx]; \
+          ss = (s0 * a3 - p_center) * bnd_data[_idx]; \
+          gosa += ss * ss; \
+          wrk2_data[_idx] = p_center + omega * ss; \
+        } while (0)
 
-          s0 = a0 * p_ip1_j_k
-             + a1 * p_i_jp1_k
-             + a2 * p_i_j_kp1
-             + b0 * (p_ip1_jp1_k - p_ip1_jm1_k - p_im1_jp1_k + p_im1_jm1_k)
-             + b1 * (p_i_jp1_kp1 - p_i_jm1_kp1 - p_i_jp1_km1 + p_i_jm1_km1)
-             + b2 * (p_ip1_j_kp1 - p_im1_j_kp1 - p_ip1_j_km1 + p_im1_j_km1)
-             + c0 * p_data[idx - row_stride]
-             + c1 * p_data[idx - col_stride]
-             + c2 * p_data[idx - 1]
-             + wrk1_data[idx];
+#if HIMENO_HAS_NEON
+        int k_start = 1;
+        const float *restrict p_row = p_data + idx;
+        const float *restrict p_im1_jm1 = p_data + idx - row_stride - col_stride;
+        const float *restrict p_im1_j = p_im1_jm1 + col_stride;
+        const float *restrict p_im1_jp1 = p_im1_j + col_stride;
+        const float *restrict p_i_jm1 = p_im1_jm1 + row_stride;
+        const float *restrict p_i_j = p_i_jm1 + col_stride;
+        const float *restrict p_i_jp1 = p_i_j + col_stride;
+        const float *restrict p_ip1_jm1 = p_i_jm1 + row_stride;
+        const float *restrict p_ip1_j = p_ip1_jm1 + col_stride;
+        const float *restrict p_ip1_jp1 = p_i_jp1 + row_stride;
+        const float *restrict a0_row = a_data + idx;
+        const float *restrict a1_row = a0_row + plane_stride;
+        const float *restrict a2_row = a1_row + plane_stride;
+        const float *restrict a3_row = a2_row + plane_stride;
+        const float *restrict b0_row = b_data + idx;
+        const float *restrict b1_row = b0_row + plane_stride;
+        const float *restrict b2_row = b1_row + plane_stride;
+        const float *restrict c0_row = c_data + idx;
+        const float *restrict c1_row = c0_row + plane_stride;
+        const float *restrict c2_row = c1_row + plane_stride;
+        const float *restrict bnd_row = bnd_data + idx;
+        const float *restrict wrk1_row = wrk1_data + idx;
+        float *restrict wrk2_row = wrk2_data + idx;
+        const float32x4_t omega_vec = vdupq_n_f32(omega);
+        float32x4_t gosa_vec = vdupq_n_f32(0.0f);
 
-          ss = (s0 * a3 - p_center) * bnd_data[idx];
+        for (; k_start + 3 < kmax;
+             k_start += 4,
+             idx += 4,
+             p_row += 4,
+             p_im1_jm1 += 4,
+             p_im1_j += 4,
+             p_im1_jp1 += 4,
+             p_i_jm1 += 4,
+             p_i_j += 4,
+             p_i_jp1 += 4,
+             p_ip1_jm1 += 4,
+             p_ip1_j += 4,
+             p_ip1_jp1 += 4,
+             a0_row += 4,
+             a1_row += 4,
+             a2_row += 4,
+             a3_row += 4,
+             b0_row += 4,
+             b1_row += 4,
+             b2_row += 4,
+             c0_row += 4,
+             c1_row += 4,
+             c2_row += 4,
+             bnd_row += 4,
+             wrk1_row += 4,
+             wrk2_row += 4) {
+          const float32x4_t p_center = vld1q_f32(p_row);
+          const float32x4_t p_center_next = vld1q_f32(p_row + 4);
+          const float32x4_t p_ip1_j_k = vld1q_f32(p_ip1_j);
+          const float32x4_t p_i_jp1_k = vld1q_f32(p_i_jp1);
+          const float32x4_t p_i_jm1_k = vld1q_f32(p_i_jm1);
+          const float32x4_t p_im1_j_k = vld1q_f32(p_im1_j);
+          const float32x4_t p_i_j_kp1 = vextq_f32(p_center, p_center_next, 1);
+          const float32x4_t p_i_jp1_next = vld1q_f32(p_i_jp1 + 4);
+          const float32x4_t p_i_jm1_next = vld1q_f32(p_i_jm1 + 4);
+          const float32x4_t p_ip1_j_next = vld1q_f32(p_ip1_j + 4);
+          const float32x4_t p_im1_j_next = vld1q_f32(p_im1_j + 4);
+          const float32x4_t p_ip1_jp1_k = vld1q_f32(p_ip1_jp1);
+          const float32x4_t p_ip1_jm1_k = vld1q_f32(p_ip1_jm1);
+          const float32x4_t p_im1_jp1_k = vld1q_f32(p_im1_jp1);
+          const float32x4_t p_im1_jm1_k = vld1q_f32(p_im1_jm1);
+          const float32x4_t p_i_jp1_kp1 = vextq_f32(p_i_jp1_k, p_i_jp1_next, 1);
+          const float32x4_t p_i_jm1_kp1 = vextq_f32(p_i_jm1_k, p_i_jm1_next, 1);
+          const float32x4_t p_i_jp1_km1 = vld1q_f32(p_i_jp1 - 1);
+          const float32x4_t p_i_jm1_km1 = vld1q_f32(p_i_jm1 - 1);
+          const float32x4_t p_ip1_j_kp1 = vextq_f32(p_ip1_j_k, p_ip1_j_next, 1);
+          const float32x4_t p_im1_j_kp1 = vextq_f32(p_im1_j_k, p_im1_j_next, 1);
+          const float32x4_t p_ip1_j_km1 = vld1q_f32(p_ip1_j - 1);
+          const float32x4_t p_im1_j_km1 = vld1q_f32(p_im1_j - 1);
+          const float32x4_t a0 = vld1q_f32(a0_row);
+          const float32x4_t a1 = vld1q_f32(a1_row);
+          const float32x4_t a2 = vld1q_f32(a2_row);
+          const float32x4_t a3 = vld1q_f32(a3_row);
+          const float32x4_t b0 = vld1q_f32(b0_row);
+          const float32x4_t b1 = vld1q_f32(b1_row);
+          const float32x4_t b2 = vld1q_f32(b2_row);
+          const float32x4_t c0 = vld1q_f32(c0_row);
+          const float32x4_t c1 = vld1q_f32(c1_row);
+          const float32x4_t c2 = vld1q_f32(c2_row);
+          const float32x4_t bnd = vld1q_f32(bnd_row);
+          const float32x4_t wrk1 = vld1q_f32(wrk1_row);
+          float32x4_t s0_vec = vmulq_f32(a0, p_ip1_j_k);
 
-          gosa += ss * ss;
-          wrk2_data[idx] = p_center + omega * ss;
+          s0_vec = vmlaq_f32(s0_vec, a1, p_i_jp1_k);
+          s0_vec = vmlaq_f32(s0_vec, a2, p_i_j_kp1);
+          s0_vec = vmlaq_f32(s0_vec, b0,
+                             vaddq_f32(vsubq_f32(p_ip1_jp1_k, p_ip1_jm1_k),
+                                       vsubq_f32(p_im1_jm1_k, p_im1_jp1_k)));
+          s0_vec = vmlaq_f32(s0_vec, b1,
+                             vaddq_f32(vsubq_f32(p_i_jp1_kp1, p_i_jm1_kp1),
+                                       vsubq_f32(p_i_jm1_km1, p_i_jp1_km1)));
+          s0_vec = vmlaq_f32(s0_vec, b2,
+                             vaddq_f32(vsubq_f32(p_ip1_j_kp1, p_im1_j_kp1),
+                                       vsubq_f32(p_im1_j_km1, p_ip1_j_km1)));
+          s0_vec = vmlaq_f32(s0_vec, c0, vld1q_f32(p_im1_j));
+          s0_vec = vmlaq_f32(s0_vec, c1, vld1q_f32(p_i_jm1));
+          s0_vec = vmlaq_f32(s0_vec, c2, vld1q_f32(p_row - 1));
+          s0_vec = vaddq_f32(s0_vec, wrk1);
+
+          {
+            const float32x4_t ss_vec = vmulq_f32(vsubq_f32(vmulq_f32(s0_vec, a3), p_center), bnd);
+            gosa_vec = vaddq_f32(gosa_vec, vmulq_f32(ss_vec, ss_vec));
+            vst1q_f32(wrk2_row, vaddq_f32(p_center, vmulq_f32(omega_vec, ss_vec)));
+          }
         }
+
+        gosa += horizontal_add_f32x4(gosa_vec);
+
+        for (; k_start < kmax; k_start++, idx++) {
+          HIMO_SCALAR_STEP(idx);
+        }
+#else
+        int k;
+        for (k = 1; k < kmax; k++, idx++) {
+          HIMO_SCALAR_STEP(idx);
+        }
+#endif
+
+#undef HIMO_SCALAR_STEP
       }
     }
 
