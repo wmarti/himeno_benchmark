@@ -315,7 +315,7 @@
       "path": "1.1.1.1",
       "branch": "opt/metal-port/node/1-1-1-1",
       "worktree": "../himeno_benchmark-worktrees/mp-1-1-1-1",
-      "status": "active",
+      "status": "dead-end",
       "focus": "Threadgroup-memory tiling on top of the current Metal-port champion",
       "hypothesis": "Stage interior tiles and their halo neighborhood in threadgroup memory on top of mp-1-1-1 to reduce repeated global memory traffic in the stencil kernel.",
       "doc": "nodes/mp-1-1-1-1.md",

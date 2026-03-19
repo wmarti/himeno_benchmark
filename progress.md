@@ -1,6 +1,6 @@
 # Progress Dashboard
 
-_Generated at 2026-03-19T07:41:47.007450+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
+_Generated at 2026-03-19T07:45:16.445365+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
 
 ## Objective
 
@@ -34,7 +34,6 @@ Port and optimize the Himeno benchmark on Apple Silicon while preserving a repro
 - `cn-1-2-4`: `active`. Parent `cn-1-2`. Hypothesis: Carry forward adjacent stencil values across the inner k-loop so each iteration reloads fewer neighbors while preserving the same scalar update order as cn-1-2.. No accepted results yet.
 - `ml-1-1-2-1`: `active`. Parent `ml-1-1-2`. Hypothesis: Keep the packed coefficient view from ml-1-1-2 but place it in a dedicated immutable storage region so the Metal path updates only mutable state buffers.. No accepted results yet.
 - `ml-1-1-2-2`: `active`. Parent `ml-1-1-2`. Hypothesis: Adjust the packed coefficient layout alignment and padding to better match SIMD and threadgroup access patterns in the packed Metal kernel.. No accepted results yet.
-- `mp-1-1-1-1`: `active`. Parent `mp-1-1-1`. Hypothesis: Stage interior tiles and their halo neighborhood in threadgroup memory on top of mp-1-1-1 to reduce repeated global memory traffic in the stencil kernel.. No accepted results yet.
 - `mp-1-1-1-2`: `active`. Parent `mp-1-1-1`. Hypothesis: Now that mp-1-1-1 no longer needs CPU boundary sync, encode multiple ping-pong iterations per command buffer to reduce driver and submission overhead.. No accepted results yet.
 
 ## Recent Accepted Results
