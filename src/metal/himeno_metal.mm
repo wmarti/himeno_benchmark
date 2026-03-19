@@ -47,6 +47,10 @@ static double second(void);
 static bool setup_metal(MetalContext *ctx, const char *library_path);
 static void destroy_metal(MetalContext *ctx);
 static id<MTLBuffer> wrap_problem_region(id<MTLDevice> device, float *storage, size_t bytes);
+static id<MTLBuffer> upload_coeff_pack_to_private_buffer(id<MTLDevice> device,
+                                                         id<MTLCommandQueue> queue,
+                                                         const float *storage,
+                                                         size_t bytes);
 static void require_buffer(const char *name, id<MTLBuffer> buffer);
 static MTLSize choose_threadgroup_size(id<MTLComputePipelineState> pipeline);
 static RunStats run_gpu_iterations(const MetalContext *ctx,
@@ -69,7 +73,7 @@ static size_t index_3d(const HimenoDims *dims, int i, int j, int k);
 static float max_abs_diff(const float *lhs, const float *rhs, const HimenoDims *dims,
                           int *out_i, int *out_j, int *out_k);
 static size_t problem_state_bytes(const HimenoProblem *problem);
-static size_t problem_coeff_bytes(const HimenoProblem *problem);
+static size_t problem_coeff_pack_bytes(const HimenoProblem *problem);
 static size_t role_offset_bytes(const HimenoProblem *problem, HimenoBufferRole role);
 static void copy_problem_state(HimenoProblem *dst, const HimenoProblem *src);
 
@@ -156,7 +160,10 @@ main(int argc, char *argv[])
     }
 
     state_buffer = wrap_problem_region(ctx.device, gpu_problem.state_storage, problem_state_bytes(&gpu_problem));
-    coeff_buffer = wrap_problem_region(ctx.device, gpu_problem.coeff_storage, problem_coeff_bytes(&gpu_problem));
+    coeff_buffer = upload_coeff_pack_to_private_buffer(ctx.device,
+                                                       ctx.queue,
+                                                       himeno_problem_buffer_const(&gpu_problem, HIMENO_BUFFER_COEFF_PACK),
+                                                       problem_coeff_pack_bytes(&gpu_problem));
     require_buffer("state_buffer", state_buffer);
     require_buffer("coeff_buffer", coeff_buffer);
 
@@ -353,6 +360,56 @@ wrap_problem_region(id<MTLDevice> device, float *storage, size_t bytes)
                               deallocator:nil];
 }
 
+static id<MTLBuffer>
+upload_coeff_pack_to_private_buffer(id<MTLDevice> device,
+                                    id<MTLCommandQueue> queue,
+                                    const float *storage,
+                                    size_t bytes)
+{
+  id<MTLBuffer> source = [device newBufferWithBytesNoCopy:(void *)storage
+                                                   length:bytes
+                                                  options:MTLResourceStorageModeShared
+                                              deallocator:nil];
+  id<MTLBuffer> destination = [device newBufferWithLength:bytes
+                                                  options:MTLResourceStorageModePrivate];
+  id<MTLCommandBuffer> command_buffer;
+  id<MTLBlitCommandEncoder> blit;
+
+  if (source == nil) {
+    fprintf(stderr, "Failed to create shared staging buffer for coeff_pack upload.\n");
+    return nil;
+  }
+  if (destination == nil) {
+    fprintf(stderr, "Failed to create private Metal buffer for coeff_pack.\n");
+    return nil;
+  }
+
+  command_buffer = [queue commandBuffer];
+  if (command_buffer == nil) {
+    fprintf(stderr, "Failed to create Metal command buffer for coeff_pack upload.\n");
+    return nil;
+  }
+
+  blit = [command_buffer blitCommandEncoder];
+  if (blit == nil) {
+    fprintf(stderr, "Failed to create blit encoder for coeff_pack upload.\n");
+    return nil;
+  }
+
+  [blit copyFromBuffer:source sourceOffset:0 toBuffer:destination destinationOffset:0 size:bytes];
+  [blit endEncoding];
+  [command_buffer commit];
+  [command_buffer waitUntilCompleted];
+
+  if (command_buffer.error != nil || command_buffer.status != MTLCommandBufferStatusCompleted) {
+    const char *message = (command_buffer.error != nil) ? [[command_buffer.error localizedDescription] UTF8String] : "unknown error";
+    fprintf(stderr, "Failed to upload coeff_pack to private storage: %s\n", message);
+    return nil;
+  }
+
+  return destination;
+}
+
 static void
 require_buffer(const char *name, id<MTLBuffer> buffer)
 {
@@ -392,7 +449,6 @@ run_gpu_iterations(const MetalContext *ctx,
   float *p = himeno_problem_buffer(problem, HIMENO_BUFFER_P);
   float *wrk2 = himeno_problem_buffer(problem, HIMENO_BUFFER_WRK2);
   size_t p_bytes = problem->layout.buffers[HIMENO_BUFFER_P].float_count * sizeof(float);
-  size_t coeff_pack_offset = role_offset_bytes(problem, HIMENO_BUFFER_COEFF_PACK);
   size_t p_offset = role_offset_bytes(problem, HIMENO_BUFFER_P);
   size_t bnd_offset = role_offset_bytes(problem, HIMENO_BUFFER_BND);
   size_t wrk1_offset = role_offset_bytes(problem, HIMENO_BUFFER_WRK1);
@@ -405,7 +461,7 @@ run_gpu_iterations(const MetalContext *ctx,
     id<MTLCommandBuffer> cb = [ctx->queue commandBuffer];
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
     [enc setComputePipelineState:ctx->pipeline];
-    [enc setBuffer:coeff_buffer offset:coeff_pack_offset atIndex:0];
+    [enc setBuffer:coeff_buffer offset:0 atIndex:0];
     [enc setBuffer:state_buffer offset:p_offset atIndex:1];
     [enc setBuffer:state_buffer offset:bnd_offset atIndex:2];
     [enc setBuffer:state_buffer offset:wrk1_offset atIndex:3];
@@ -559,9 +615,9 @@ problem_state_bytes(const HimenoProblem *problem)
 }
 
 static size_t
-problem_coeff_bytes(const HimenoProblem *problem)
+problem_coeff_pack_bytes(const HimenoProblem *problem)
 {
-  return problem->layout.coeff_total_floats * sizeof(float);
+  return problem->layout.buffers[HIMENO_BUFFER_COEFF_PACK].float_count * sizeof(float);
 }
 
 static size_t
