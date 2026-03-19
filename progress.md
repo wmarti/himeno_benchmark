@@ -1,6 +1,6 @@
 # Progress Dashboard
 
-_Generated at 2026-03-19T07:11:00.539827+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
+_Generated at 2026-03-19T07:16:20.133624+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
 
 ## Objective
 
@@ -30,6 +30,12 @@ Port and optimize the Himeno benchmark on Apple Silicon while preserving a repro
 - `ml-1`: `candidate`. Parent `ml`. Hypothesis: Prepare a GPU-friendly data layout and shared problem representation without requiring a full Metal kernel yet. Latest accepted: `9634.25519` MFLOPS (`backend=cpu`, `profile=smoke`, `size=XS`)
 - `mp-1`: `candidate`. Parent `mp`. Hypothesis: First correctness-first Metal implementation of the Himeno kernel. Latest accepted: `11748.138672` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`)
 - `ml-1-2`: `candidate`. Parent `ml-1`. Hypothesis: Prototype a more GPU-oriented packing strategy behind the shared layout layer while preserving the external CPU interface. No accepted results yet.
+- `cn-1-2-1`: `active`. Parent `cn-1-2`. Hypothesis: Swap the p and wrk2 working sets between Jacobi iterations and materialize the final state only when needed, so cn-1-2 stops paying a full interior memcpy every iteration.. No accepted results yet.
+- `cn-1-2-2`: `active`. Parent `cn-1-2`. Hypothesis: Use multiple partial accumulators and flatter inner-loop address expressions on top of cn-1-2 so the CPU compiler can schedule or SIMD-vectorize the stencil body more effectively.. No accepted results yet.
+- `ml-1-1-1`: `active`. Parent `ml-1-1`. Hypothesis: Separate read-only coefficient storage from mutable p/wrk buffers in the shared layout so the Metal path can update less memory and prepare for better storage-mode choices later.. No accepted results yet.
+- `ml-1-1-2`: `active`. Parent `ml-1-1`. Hypothesis: Pack the a/b/c coefficient planes into a GPU-oriented per-cell view and teach the working Metal path to consume it directly, reducing plane-stride address arithmetic in the kernel.. No accepted results yet.
+- `mp-1-1-1`: `active`. Parent `mp-1-1`. Hypothesis: Seed both ping-pong buffers with valid boundary cells once, keep the kernel interior-only, and eliminate the CPU-side boundary copy that mp-1-1 still performs after every dispatch.. No accepted results yet.
+- `mp-1-1-2`: `active`. Parent `mp-1-1`. Hypothesis: Replace the CPU-side boundary synchronization in mp-1-1 with a dedicated GPU boundary-copy pass so the CPU no longer touches Metal buffers inside the timed iteration loop.. No accepted results yet.
 
 ## Recent Accepted Results
 
