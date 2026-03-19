@@ -8,9 +8,7 @@
 
 static float jacobi(int nn,
                     const HimenoDims *dims,
-                    const float *a,
-                    const float *b,
-                    const float *c,
+                    const float *coeff_pack,
                     float *p,
                     const float *bnd,
                     const float *wrk1,
@@ -31,9 +29,7 @@ main(int argc, char *argv[])
   float *bnd;
   float *wrk1;
   float *wrk2;
-  float *a;
-  float *b;
-  float *c;
+  const float *coeff_pack;
   float gosa;
   double cpu0;
   double cpu1;
@@ -79,9 +75,7 @@ main(int argc, char *argv[])
   bnd = himeno_problem_buffer(&problem, HIMENO_BUFFER_BND);
   wrk1 = himeno_problem_buffer(&problem, HIMENO_BUFFER_WRK1);
   wrk2 = himeno_problem_buffer(&problem, HIMENO_BUFFER_WRK2);
-  a = himeno_problem_buffer(&problem, HIMENO_BUFFER_A);
-  b = himeno_problem_buffer(&problem, HIMENO_BUFFER_B);
-  c = himeno_problem_buffer(&problem, HIMENO_BUFFER_C);
+  coeff_pack = himeno_problem_buffer_const(&problem, HIMENO_BUFFER_COEFF_PACK);
 
   printf("mimax = %d mjmax = %d mkmax = %d\n", dims.mimax, dims.mjmax, dims.mkmax);
   printf("imax = %d jmax = %d kmax = %d\n", dims.imax, dims.jmax, dims.kmax);
@@ -92,7 +86,7 @@ main(int argc, char *argv[])
   printf("Measure the performance in %d times.\n\n", nn);
 
   cpu0 = second();
-  gosa = jacobi(nn, &dims, a, b, c, p, bnd, wrk1, wrk2);
+  gosa = jacobi(nn, &dims, coeff_pack, p, bnd, wrk1, wrk2);
   cpu1 = second();
   cpu = cpu1 - cpu0;
   flop = himeno_fflop(&dims);
@@ -110,7 +104,7 @@ main(int argc, char *argv[])
   printf("Target seconds: %.3f\n\n", target_seconds);
 
   cpu0 = second();
-  gosa = jacobi(nn, &dims, a, b, c, p, bnd, wrk1, wrk2);
+  gosa = jacobi(nn, &dims, coeff_pack, p, bnd, wrk1, wrk2);
   cpu1 = second();
   cpu = cpu1 - cpu0;
   measured_mflops = flop / cpu * 1.0e-6 * (double)nn;
@@ -175,9 +169,7 @@ index_3d(const HimenoDims *dims, int i, int j, int k)
 static float
 jacobi(int nn,
        const HimenoDims *dims,
-       const float *a,
-       const float *b,
-       const float *c,
+       const float *coeff_pack,
        float *p,
        const float *bnd,
        const float *wrk1,
@@ -190,29 +182,8 @@ jacobi(int nn,
   float gosa;
   float s0;
   float ss;
-  size_t cell_count;
-  const float *a0;
-  const float *a1;
-  const float *a2;
-  const float *a3;
-  const float *b0;
-  const float *b1;
-  const float *b2;
-  const float *c0;
-  const float *c1;
-  const float *c2;
-
-  cell_count = himeno_grid_points(dims);
-  a0 = a;
-  a1 = a + cell_count;
-  a2 = a + cell_count * 2u;
-  a3 = a + cell_count * 3u;
-  b0 = b;
-  b1 = b + cell_count;
-  b2 = b + cell_count * 2u;
-  c0 = c;
-  c1 = c + cell_count;
-  c2 = c + cell_count * 2u;
+  size_t coeff_base;
+  const float *coeff;
 
   for (n = 0; n < nn; n++) {
     gosa = 0.0f;
@@ -221,24 +192,26 @@ jacobi(int nn,
       for (j = 1; j < dims->jmax; j++) {
         for (k = 1; k < dims->kmax; k++) {
           size_t center = index_3d(dims, i, j, k);
-          s0 = a0[center] * p[index_3d(dims, i + 1, j, k)]
-             + a1[center] * p[index_3d(dims, i, j + 1, k)]
-             + a2[center] * p[index_3d(dims, i, j, k + 1)]
-             + b0[center]
+          coeff_base = center * HIMENO_COEFF_PACK_FLOATS_PER_CELL;
+          coeff = coeff_pack + coeff_base;
+          s0 = coeff[0u] * p[index_3d(dims, i + 1, j, k)]
+             + coeff[1u] * p[index_3d(dims, i, j + 1, k)]
+             + coeff[2u] * p[index_3d(dims, i, j, k + 1)]
+             + coeff[4u]
                * (p[index_3d(dims, i + 1, j + 1, k)] - p[index_3d(dims, i + 1, j - 1, k)]
                -  p[index_3d(dims, i - 1, j + 1, k)] + p[index_3d(dims, i - 1, j - 1, k)])
-             + b1[center]
+             + coeff[5u]
                * (p[index_3d(dims, i, j + 1, k + 1)] - p[index_3d(dims, i, j - 1, k + 1)]
                -  p[index_3d(dims, i, j + 1, k - 1)] + p[index_3d(dims, i, j - 1, k - 1)])
-             + b2[center]
+             + coeff[6u]
                * (p[index_3d(dims, i + 1, j, k + 1)] - p[index_3d(dims, i - 1, j, k + 1)]
                -  p[index_3d(dims, i + 1, j, k - 1)] + p[index_3d(dims, i - 1, j, k - 1)])
-             + c0[center] * p[index_3d(dims, i - 1, j, k)]
-             + c1[center] * p[index_3d(dims, i, j - 1, k)]
-             + c2[center] * p[index_3d(dims, i, j, k - 1)]
+             + coeff[7u] * p[index_3d(dims, i - 1, j, k)]
+             + coeff[8u] * p[index_3d(dims, i, j - 1, k)]
+             + coeff[9u] * p[index_3d(dims, i, j, k - 1)]
              + wrk1[center];
 
-          ss = (s0 * a3[center] - p[center]) * bnd[center];
+          ss = (s0 * coeff[3u] - p[center]) * bnd[center];
           gosa += ss * ss;
           wrk2[center] = p[center] + omega * ss;
         }

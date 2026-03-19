@@ -58,9 +58,7 @@ static RunStats run_gpu_iterations(const MetalContext *ctx,
                                    int nn);
 static float jacobi_cpu(int nn,
                         const HimenoDims *dims,
-                        const float *a,
-                        const float *b,
-                        const float *c,
+                        const float *coeff_pack,
                         float *p,
                         const float *bnd,
                         const float *wrk1,
@@ -193,9 +191,7 @@ main(int argc, char *argv[])
     cpu0 = second();
     cpu_gosa = jacobi_cpu(nn,
                           &dims,
-                          himeno_problem_buffer(&cpu_problem, HIMENO_BUFFER_A),
-                          himeno_problem_buffer(&cpu_problem, HIMENO_BUFFER_B),
-                          himeno_problem_buffer(&cpu_problem, HIMENO_BUFFER_C),
+                          himeno_problem_buffer_const(&cpu_problem, HIMENO_BUFFER_COEFF_PACK),
                           himeno_problem_buffer(&cpu_problem, HIMENO_BUFFER_P),
                           himeno_problem_buffer_const(&cpu_problem, HIMENO_BUFFER_BND),
                           himeno_problem_buffer_const(&cpu_problem, HIMENO_BUFFER_WRK1),
@@ -427,9 +423,7 @@ run_gpu_iterations(const MetalContext *ctx,
 static float
 jacobi_cpu(int nn,
            const HimenoDims *dims,
-           const float *a,
-           const float *b,
-           const float *c,
+           const float *coeff_pack,
            float *p,
            const float *bnd,
            const float *wrk1,
@@ -442,29 +436,8 @@ jacobi_cpu(int nn,
   float gosa;
   float s0;
   float ss;
-  size_t cell_count;
-  const float *a0;
-  const float *a1;
-  const float *a2;
-  const float *a3;
-  const float *b0;
-  const float *b1;
-  const float *b2;
-  const float *c0;
-  const float *c1;
-  const float *c2;
-
-  cell_count = himeno_grid_points(dims);
-  a0 = a;
-  a1 = a + cell_count;
-  a2 = a + cell_count * 2u;
-  a3 = a + cell_count * 3u;
-  b0 = b;
-  b1 = b + cell_count;
-  b2 = b + cell_count * 2u;
-  c0 = c;
-  c1 = c + cell_count;
-  c2 = c + cell_count * 2u;
+  size_t coeff_base;
+  const float *coeff;
 
   for (n = 0; n < nn; n++) {
     gosa = 0.0f;
@@ -473,24 +446,26 @@ jacobi_cpu(int nn,
       for (j = 1; j < dims->jmax; j++) {
         for (k = 1; k < dims->kmax; k++) {
           size_t center = index_3d(dims, i, j, k);
-          s0 = a0[center] * p[index_3d(dims, i + 1, j, k)]
-             + a1[center] * p[index_3d(dims, i, j + 1, k)]
-             + a2[center] * p[index_3d(dims, i, j, k + 1)]
-             + b0[center]
+          coeff_base = center * HIMENO_COEFF_PACK_FLOATS_PER_CELL;
+          coeff = coeff_pack + coeff_base;
+          s0 = coeff[0u] * p[index_3d(dims, i + 1, j, k)]
+             + coeff[1u] * p[index_3d(dims, i, j + 1, k)]
+             + coeff[2u] * p[index_3d(dims, i, j, k + 1)]
+             + coeff[4u]
                * (p[index_3d(dims, i + 1, j + 1, k)] - p[index_3d(dims, i + 1, j - 1, k)]
                -  p[index_3d(dims, i - 1, j + 1, k)] + p[index_3d(dims, i - 1, j - 1, k)])
-             + b1[center]
+             + coeff[5u]
                * (p[index_3d(dims, i, j + 1, k + 1)] - p[index_3d(dims, i, j - 1, k + 1)]
                -  p[index_3d(dims, i, j + 1, k - 1)] + p[index_3d(dims, i, j - 1, k - 1)])
-             + b2[center]
+             + coeff[6u]
                * (p[index_3d(dims, i + 1, j, k + 1)] - p[index_3d(dims, i - 1, j, k + 1)]
                -  p[index_3d(dims, i + 1, j, k - 1)] + p[index_3d(dims, i - 1, j, k - 1)])
-             + c0[center] * p[index_3d(dims, i - 1, j, k)]
-             + c1[center] * p[index_3d(dims, i, j - 1, k)]
-             + c2[center] * p[index_3d(dims, i, j, k - 1)]
+             + coeff[7u] * p[index_3d(dims, i - 1, j, k)]
+             + coeff[8u] * p[index_3d(dims, i, j - 1, k)]
+             + coeff[9u] * p[index_3d(dims, i, j, k - 1)]
              + wrk1[center];
 
-          ss = (s0 * a3[center] - p[center]) * bnd[center];
+          ss = (s0 * coeff[3u] - p[center]) * bnd[center];
           gosa += ss * ss;
           wrk2[center] = p[center] + omega * ss;
         }
