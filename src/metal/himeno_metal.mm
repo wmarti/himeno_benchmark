@@ -52,6 +52,13 @@ static id<MTLBuffer> upload_private_buffer(id<MTLDevice> device,
                                            const char *name,
                                            const float *storage,
                                            size_t bytes);
+static void download_private_buffer(id<MTLCommandQueue> queue,
+                                    const char *name,
+                                    id<MTLBuffer> source,
+                                    id<MTLBuffer> target,
+                                    size_t source_offset,
+                                    size_t target_offset,
+                                    size_t bytes);
 static void require_buffer(const char *name, id<MTLBuffer> buffer);
 static MTLSize choose_threadgroup_size(id<MTLComputePipelineState> pipeline);
 static RunStats run_gpu_iterations(const MetalContext *ctx,
@@ -424,6 +431,45 @@ upload_private_buffer(id<MTLDevice> device,
 }
 
 static void
+download_private_buffer(id<MTLCommandQueue> queue,
+                        const char *name,
+                        id<MTLBuffer> source,
+                        id<MTLBuffer> target,
+                        size_t source_offset,
+                        size_t target_offset,
+                        size_t bytes)
+{
+  id<MTLCommandBuffer> cb;
+  id<MTLBlitCommandEncoder> blit;
+
+  require_buffer(name, source);
+  require_buffer("private_download_target", target);
+
+  cb = [queue commandBuffer];
+  if (cb == nil) {
+    fprintf(stderr, "Failed to create command buffer for %s download.\n", name);
+    exit(4);
+  }
+
+  blit = [cb blitCommandEncoder];
+  if (blit == nil) {
+    fprintf(stderr, "Failed to create blit encoder for %s download.\n", name);
+    exit(4);
+  }
+
+  [blit copyFromBuffer:source sourceOffset:source_offset toBuffer:target destinationOffset:target_offset size:bytes];
+  [blit endEncoding];
+  [cb commit];
+  [cb waitUntilCompleted];
+
+  if (cb.status != MTLCommandBufferStatusCompleted) {
+    const char *message = (cb.error != nil) ? [[cb.error localizedDescription] UTF8String] : "unknown error";
+    fprintf(stderr, "Failed to download %s from private storage: %s\n", name, message);
+    exit(4);
+  }
+}
+
+static void
 require_buffer(const char *name, id<MTLBuffer> buffer)
 {
   if (buffer != nil) {
@@ -461,33 +507,54 @@ run_gpu_iterations(const MetalContext *ctx,
   RunStats stats = {0.0, 0.0f};
   MTLSize grid = MTLSizeMake((NSUInteger)(dims->imax - 1), (NSUInteger)(dims->jmax - 1), (NSUInteger)(dims->kmax - 1));
   MTLSize tg = choose_threadgroup_size(ctx->pipeline);
-  float *p = himeno_problem_buffer(problem, HIMENO_BUFFER_P);
-  float *wrk2 = himeno_problem_buffer(problem, HIMENO_BUFFER_WRK2);
+  id<MTLBuffer> p_buffer;
+  id<MTLBuffer> wrk2_buffer;
   size_t p_bytes = problem->layout.buffers[HIMENO_BUFFER_P].float_count * sizeof(float);
   size_t p_offset = role_offset_bytes(problem, HIMENO_BUFFER_P);
-  size_t wrk2_offset = role_offset_bytes(problem, HIMENO_BUFFER_WRK2);
+
+  p_buffer = upload_private_buffer(ctx->device,
+                                   ctx->queue,
+                                   "p_buffer",
+                                   himeno_problem_buffer_const(problem, HIMENO_BUFFER_P),
+                                   p_bytes);
+  wrk2_buffer = upload_private_buffer(ctx->device,
+                                      ctx->queue,
+                                      "wrk2_buffer",
+                                      himeno_problem_buffer_const(problem, HIMENO_BUFFER_P),
+                                      p_bytes);
+  require_buffer("p_buffer", p_buffer);
+  require_buffer("wrk2_buffer", wrk2_buffer);
+
   double t0 = second();
 
   for (int n = 0; n < nn; n++) {
-    memcpy(wrk2, p, p_bytes);
-
     id<MTLCommandBuffer> cb = [ctx->queue commandBuffer];
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
     [enc setComputePipelineState:ctx->pipeline];
     [enc setBuffer:coeff_buffer offset:0 atIndex:0];
-    [enc setBuffer:state_buffer offset:p_offset atIndex:1];
+    [enc setBuffer:p_buffer offset:0 atIndex:1];
     [enc setBuffer:bnd_buffer offset:0 atIndex:2];
     [enc setBuffer:wrk1_buffer offset:0 atIndex:3];
-    [enc setBuffer:state_buffer offset:wrk2_offset atIndex:4];
+    [enc setBuffer:wrk2_buffer offset:0 atIndex:4];
     [enc setBytes:params length:sizeof(*params) atIndex:5];
     [enc dispatchThreads:grid threadsPerThreadgroup:tg];
     [enc endEncoding];
     [cb commit];
     [cb waitUntilCompleted];
-    memcpy(p, wrk2, p_bytes);
+
+    id<MTLBuffer> tmp = p_buffer;
+    p_buffer = wrk2_buffer;
+    wrk2_buffer = tmp;
   }
 
   double t1 = second();
+  download_private_buffer(ctx->queue,
+                          "p_buffer",
+                          p_buffer,
+                          state_buffer,
+                          0,
+                          p_offset,
+                          p_bytes);
   stats.seconds = t1 - t0;
   stats.mflops = (float)(himeno_fflop(dims) / stats.seconds * 1.0e-6 * (double)nn);
   return stats;
