@@ -2,6 +2,30 @@
 
 This repository is an optimization lab for the RIKEN Himeno benchmark on Apple Silicon. It is organized around a tree of benchmark hypotheses, where each node has a parent, a dedicated git branch, a dedicated worktree, benchmark results, and a short Markdown brief for agent context.
 
+## What was done
+
+The project produced three benchmark families and one current champion in each:
+
+- `cpu-neon`: `cn-1-2-4-6` at `10700.079598` MFLOPS (`backend=cpu`, `profile=iterate`, `size=XS`)
+- `metal-layout`: `ml-1-1-2-1-4-1` at `14440.841797` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`)
+- `metal-port`: `mp-1-1-1-2-2-1-1` at `100774.390625` MFLOPS (`backend=metal`, `profile=iterate`, `size=XS`)
+
+The strongest accepted result in the repository is the `metal-port` champion, which combines deeper command-buffer batching with an asymmetric tiled kernel.
+
+For the full write-up, see `FINAL_REPORT.md`.
+
+## How to browse this repo
+
+`main` is the control-plane branch. It keeps the benchmark policy, experiment tree, accepted-result ledger, baseline CPU harness, and generated summaries.
+
+The interesting implementation snapshots live on the experiment branches, not on `main`. In particular:
+
+- `opt/cpu-neon/node/1-2-4-6`: current CPU-family champion
+- `opt/metal-layout/node/1-1-2-1-4-1`: current Metal-layout champion
+- `opt/metal-port/node/1-1-1-2-2-1-1`: current overall performance champion
+
+If you clone the repository, use `git switch <branch>` to inspect or build one of those implementations. The `worktree` paths recorded in `.himeno/nodes.json` and `nodes/*.md` are local development metadata, not paths that need to exist for readers of a public clone.
+
 ## Source of truth
 
 - Official source page: <https://i.riken.jp/en/supercom/documents/himenobmt/>
@@ -27,8 +51,8 @@ These files define the operating model for humans and agents:
 ## Repository layout
 
 - `vendor/riken/`: upstream source and provenance notes
-- `src/cpu/`: buildable baseline and future CPU variants
-- `src/metal/`: future Apple GPU port
+- `src/cpu/`: buildable baseline on `main`; CPU experiment variants on family branches
+- `src/metal/`: Metal implementations on experiment branches; intentionally minimal on `main`
 - `tools/himeno_lab.py`: CLI for tree management and result recording
 - `results/runs/`: raw local JSON run artifacts
 
@@ -61,6 +85,18 @@ Every child should represent one concrete change from its parent.
 
 ## Quick start
 
+On `main`, the quick start builds and runs the reference CPU harness.
+
+If you want a champion implementation from a public clone, switch to that branch and build there:
+
+```sh
+git switch opt/metal-port/node/1-1-1-2-2-1-1
+make metal
+./build/himeno_metal XS 1
+```
+
+The `bench-run --node ...` workflow below is for the full lab setup, where the node worktrees recorded in `.himeno/nodes.json` actually exist on disk.
+
 Build the CPU baseline:
 
 ```sh
@@ -73,7 +109,7 @@ Run a short smoke benchmark:
 python3 tools/himeno_lab.py bench-run --node baseline --profile smoke --size XS --target-seconds 1
 ```
 
-Run the current Metal node through the same recorder:
+If you are using the full multi-worktree lab layout, run a Metal node through the same recorder:
 
 ```sh
 python3 tools/himeno_lab.py bench-run \

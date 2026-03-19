@@ -63,6 +63,12 @@ Practical branch success metric by family:
 
 Accepted champions are summarized in [results/champions.md](./results/champions.md).
 
+`main` is the control-plane branch for this repository. The working implementation snapshots for the champion nodes live on their experiment branches:
+
+- `opt/cpu-neon/node/1-2-4-6`
+- `opt/metal-layout/node/1-1-2-1-4-1`
+- `opt/metal-port/node/1-1-1-2-2-1-1`
+
 | Family | Champion node | MFLOPS | Backend | Profile |
 | --- | --- | ---: | --- | --- |
 | `cpu-neon` | `cn-1-2-4-6` | `10700.079598` | `cpu` | `iterate` |
@@ -76,6 +82,12 @@ Reference baseline:
 | `baseline` | `8382.948111` | `cpu` | `smoke` |
 
 ## Improvement Summary
+
+The benchmark policy in [benchmark_spec.md](./benchmark_spec.md) treats same-profile parent-vs-child comparisons as the authoritative performance claims.
+
+The summary tables in this section are narrative views, not policy-grade comparisons, whenever they cross profiles or backends. In particular, the root-baseline table compares the accepted `baseline` `smoke` row against `iterate` champions, and the `metal-layout` lineage table starts from `ml-1`, a CPU `smoke` milestone rather than the first accepted Metal `iterate` node.
+
+The policy-grade performance claims in this repository remain the accepted same-profile parent-vs-child records in [results/history.tsv](./results/history.tsv).
 
 Compared to the root baseline:
 
@@ -97,52 +109,44 @@ For the layout family, the first accepted Metal-only layout node was `ml-1-1` at
 
 ## Tree Visualization
 
-Condensed final tree with labeled statuses and notable leaf outcomes:
+Condensed final tree with labeled statuses and notable outcomes.
 
-```mermaid
-flowchart TD
-    baseline["baseline\nreference\n8382.95 MFLOPS"]
+Plain-text form is used here because it renders reliably in all Markdown viewers:
 
-    baseline --> cn1["cn-1\ncandidate\n9433.97"]
-    cn1 --> cn12["cn-1-2\ncandidate\n9548.70"]
-    cn12 --> cn124["cn-1-2-4\ncandidate\n10516.89"]
-    cn124 --> cn1246["cn-1-2-4-6\nchampion\n10700.08"]
-    cn124 --> cn1243["cn-1-2-4-3\ndead-end\ncorrectness-suspect"]
-    cn124 --> cn1244["cn-1-2-4-4\ndead-end\n9142.89"]
-    cn124 --> cn1245["cn-1-2-4-5\ndead-end\n9861.27"]
-
-    baseline --> ml1["ml-1\ncandidate\n9634.26"]
-    ml1 --> ml11["ml-1-1\ncandidate\n11701.72"]
-    ml11 --> ml112["ml-1-1-2\ncandidate\n12742.50"]
-    ml112 --> ml1121["ml-1-1-2-1\ncandidate\n13336.26"]
-    ml1121 --> ml11214["ml-1-1-2-1-4\ncandidate\n14190.98"]
-    ml11214 --> ml112141["ml-1-1-2-1-4-1\nchampion\n14440.84"]
-    ml1121 --> ml11213["ml-1-1-2-1-3\ncandidate\n13737.09"]
-    ml112 --> ml1122["ml-1-1-2-2\ndead-end"]
-
-    baseline --> mp1["mp-1\ncandidate\n11748.14"]
-    mp1 --> mp11["mp-1-1\ncandidate\n12143.01"]
-    mp11 --> mp111["mp-1-1-1\ncandidate\n13167.01"]
-    mp111 --> mp1112["mp-1-1-1-2\ncandidate\n17059.89"]
-    mp1112 --> mp11122["mp-1-1-1-2-2\ncandidate\n32827.57"]
-    mp11122 --> mp111221["mp-1-1-1-2-2-1\ncandidate\n71168.05"]
-    mp111221 --> mp1112211["mp-1-1-1-2-2-1-1\nchampion\n100774.39"]
-    mp111221 --> mp1112212["mp-1-1-1-2-2-1-2\ndead-end\n62165.62"]
-    mp111221 --> mp1112213["mp-1-1-1-2-2-1-3\ncandidate\n84160.22"]
-    mp11122 --> mp111222["mp-1-1-1-2-2-2\ncandidate\n54367.63"]
-    mp11122 --> mp111223["mp-1-1-1-2-2-3\ncandidate\n49249.71"]
-    mp111 --> mp1111["mp-1-1-1-1\ndead-end"]
-    mp11 --> mp112["mp-1-1-2\ndead-end"]
-
-    classDef champion fill:#dcfce7,stroke:#166534,stroke-width:2px;
-    classDef candidate fill:#dbeafe,stroke:#1d4ed8,stroke-width:1px;
-    classDef dead fill:#fee2e2,stroke:#b91c1c,stroke-width:1px;
-    classDef reference fill:#f3f4f6,stroke:#374151,stroke-width:1px;
-
-    class baseline reference;
-    class cn1,cn12,cn124,ml1,ml11,ml112,ml1121,ml11214,ml11213,mp1,mp11,mp111,mp1112,mp11122,mp111221,mp1112213,mp111222,mp111223 candidate;
-    class cn1246,ml112141,mp1112211 champion;
-    class cn1243,cn1244,cn1245,ml1122,mp1112212,mp1111,mp112 dead;
+```text
+baseline [reference, 8382.95 MFLOPS]
+├── cpu-neon
+│   └── cn-1 [candidate, 9433.97]
+│       └── cn-1-2 [candidate, 9548.70]
+│           └── cn-1-2-4 [candidate, 10516.89]
+│               ├── cn-1-2-4-3 [dead-end, correctness-suspect]
+│               ├── cn-1-2-4-4 [dead-end, 9142.89]
+│               ├── cn-1-2-4-5 [dead-end, 9861.27]
+│               └── cn-1-2-4-6 [champion, 10700.08]
+├── metal-layout
+│   └── ml-1 [candidate, 9634.26, CPU prep]
+│       └── ml-1-1 [candidate, 11701.72]
+│           └── ml-1-1-2 [candidate, 12742.50]
+│               ├── ml-1-1-2-2 [dead-end]
+│               └── ml-1-1-2-1 [candidate, 13336.26]
+│                   ├── ml-1-1-2-1-3 [candidate, 13737.09]
+│                   └── ml-1-1-2-1-4 [candidate, 14190.98]
+│                       └── ml-1-1-2-1-4-1 [champion, 14440.84]
+└── metal-port
+    └── mp-1 [candidate, 11748.14]
+        └── mp-1-1 [candidate, 12143.01]
+            ├── mp-1-1-2 [dead-end]
+            └── mp-1-1-1 [candidate, 13167.01]
+                ├── mp-1-1-1-1 [dead-end]
+                └── mp-1-1-1-2 [candidate, 17059.89]
+                    ├── mp-1-1-1-2-1 [candidate, 30252.91]
+                    └── mp-1-1-1-2-2 [candidate, 32827.57]
+                        ├── mp-1-1-1-2-2-2 [candidate, 54367.63]
+                        ├── mp-1-1-1-2-2-3 [candidate, 49249.71]
+                        └── mp-1-1-1-2-2-1 [candidate, 71168.05]
+                            ├── mp-1-1-1-2-2-1-2 [dead-end, 62165.62]
+                            ├── mp-1-1-1-2-2-1-3 [candidate, 84160.22]
+                            └── mp-1-1-1-2-2-1-1 [champion, 100774.39]
 ```
 
 ## Winning Lineages
