@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #define HIMENO_BUFFER_ALIGNMENT_FLOATS 16u
+#define HIMENO_COEFF_PACKET_FLOATS 16u
 
 typedef enum {
   HIMENO_BUFFER_P = 0,
@@ -13,7 +14,8 @@ typedef enum {
   HIMENO_BUFFER_A = 4,
   HIMENO_BUFFER_B = 5,
   HIMENO_BUFFER_C = 6,
-  HIMENO_BUFFER_COUNT = 7
+  HIMENO_BUFFER_COEFF_PACKED = 7,
+  HIMENO_BUFFER_COUNT = 8
 } HimenoBufferRole;
 
 typedef struct {
@@ -43,4 +45,3 @@ typedef struct {
 } HimenoProblem;
 
 #endif
-

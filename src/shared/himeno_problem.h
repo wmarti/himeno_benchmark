@@ -17,6 +17,7 @@ const char *himeno_size_label(HimenoSize size);
 int himeno_dims_from_label(const char *label, HimenoDims *dims);
 size_t himeno_grid_points(const HimenoDims *dims);
 double himeno_fflop(const HimenoDims *dims);
+size_t himeno_coeff_packet_floats(void);
 
 void himeno_layout_init(HimenoLayout *layout, const HimenoDims *dims);
 void himeno_problem_init(HimenoProblem *problem);
@@ -29,4 +30,3 @@ int himeno_problem_validate_layout(const HimenoProblem *problem, char *message, 
 void himeno_problem_print_summary(const HimenoProblem *problem, FILE *out);
 
 #endif
-

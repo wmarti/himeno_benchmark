@@ -79,6 +79,12 @@ himeno_fflop(const HimenoDims *dims)
          (double)(dims->mkmax - 2) * 34.0;
 }
 
+size_t
+himeno_coeff_packet_floats(void)
+{
+  return HIMENO_COEFF_PACKET_FLOATS;
+}
+
 void
 himeno_layout_init(HimenoLayout *layout, const HimenoDims *dims)
 {
@@ -88,6 +94,7 @@ himeno_layout_init(HimenoLayout *layout, const HimenoDims *dims)
 
   size_t offset = 0;
   size_t cell_count = himeno_grid_points(dims);
+  size_t coeff_packet_floats = himeno_coeff_packet_floats();
   size_t float_counts[HIMENO_BUFFER_COUNT] = {
     cell_count,
     cell_count,
@@ -95,7 +102,8 @@ himeno_layout_init(HimenoLayout *layout, const HimenoDims *dims)
     cell_count,
     cell_count * 4u,
     cell_count * 3u,
-    cell_count * 3u
+    cell_count * 3u,
+    cell_count * coeff_packet_floats
   };
   size_t i;
 
@@ -197,8 +205,10 @@ himeno_problem_fill(HimenoProblem *problem)
   float *a = problem->buffers[HIMENO_BUFFER_A];
   float *b = problem->buffers[HIMENO_BUFFER_B];
   float *c = problem->buffers[HIMENO_BUFFER_C];
+  float *coeff_pack = problem->buffers[HIMENO_BUFFER_COEFF_PACKED];
   size_t i, j, k;
   size_t cell_count = himeno_grid_points(dims);
+  size_t coeff_packet_floats = himeno_coeff_packet_floats();
 
   for (i = 0; i < cell_count; i++) {
     bnd[i] = 1.0f;
@@ -231,6 +241,21 @@ himeno_problem_fill(HimenoProblem *problem)
     c[i] = 1.0f;
     c[cell_count + i] = 1.0f;
     c[cell_count * 2u + i] = 1.0f;
+  }
+
+  for (i = 0; i < cell_count; i++) {
+    size_t packet_offset = i * coeff_packet_floats;
+
+    coeff_pack[packet_offset + 0u] = a[i];
+    coeff_pack[packet_offset + 1u] = a[cell_count + i];
+    coeff_pack[packet_offset + 2u] = a[cell_count * 2u + i];
+    coeff_pack[packet_offset + 3u] = a[cell_count * 3u + i];
+    coeff_pack[packet_offset + 4u] = b[i];
+    coeff_pack[packet_offset + 5u] = b[cell_count + i];
+    coeff_pack[packet_offset + 6u] = b[cell_count * 2u + i];
+    coeff_pack[packet_offset + 7u] = c[i];
+    coeff_pack[packet_offset + 8u] = c[cell_count + i];
+    coeff_pack[packet_offset + 9u] = c[cell_count * 2u + i];
   }
 }
 
@@ -316,6 +341,8 @@ buffer_role_name(HimenoBufferRole role)
     return "b";
   case HIMENO_BUFFER_C:
     return "c";
+  case HIMENO_BUFFER_COEFF_PACKED:
+    return "coeff_pack";
   case HIMENO_BUFFER_COUNT:
     break;
   }
