@@ -16,7 +16,22 @@
       "hypothesis": "Use this as the reference implementation for correctness and performance comparisons.",
       "doc": "nodes/baseline.md",
       "created_at": "2026-03-19T00:00:00Z"
+    },
+    {
+      "id": "mp",
+      "title": "Metal Port",
+      "parent": "baseline",
+      "kind": "family",
+      "family_slug": "metal-port",
+      "family_code": "mp",
+      "path": null,
+      "branch": "opt/metal-port/root",
+      "worktree": "../himeno_benchmark-worktrees/mp",
+      "status": "planned",
+      "focus": "Correctness-first Apple GPU port of the Jacobi kernel",
+      "hypothesis": "Explore the metal-port strategy family.",
+      "doc": "nodes/mp.md",
+      "created_at": "2026-03-19T06:42:06.532585+00:00"
     }
   ]
 }
-

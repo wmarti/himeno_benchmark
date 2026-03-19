@@ -1,6 +1,6 @@
 # Progress Dashboard
 
-_Generated at 2026-03-19T06:41:53.237803+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
+_Generated at 2026-03-19T06:42:06.533864+00:00 by `python3 tools/himeno_lab.py refresh-progress`._
 
 ## Objective
 
@@ -15,11 +15,11 @@ Port and optimize the Himeno benchmark on Apple Silicon while preserving a repro
 
 ## Family Status
 
-- No strategy families have been created yet.
+- `mp` / `metal-port`: `planned`. no accepted results yet. Focus: Correctness-first Apple GPU port of the Jacobi kernel
 
 ## Active Nodes
 
-- No active, candidate, or planned nodes.
+- `mp`: `planned`. Parent `baseline`. Hypothesis: Explore the metal-port strategy family.. No accepted results yet.
 
 ## Recent Accepted Results
 
