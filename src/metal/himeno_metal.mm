@@ -45,7 +45,7 @@ typedef struct {
   float mflops;
 } RunStats;
 
-static const int kCommandBufferBatchIterations = 8;
+static const int kCommandBufferBatchIterations = 16;
 
 static int new_mat(Matrix *mat, int mnums, int mrows, int mcols, int mdeps);
 static void clear_mat(Matrix *mat);
